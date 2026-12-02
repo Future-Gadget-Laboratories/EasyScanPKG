@@ -74,7 +74,9 @@ Standard dev commands are documented in `README.md` and `CONTRIBUTING.md`:
 
 - **Run a scan (core flow):**
   `./bin/sonar-scan --workspace <PROJECT> --sources <dirs> --project-key <key>`
-  runs the scanner over Docker `--network=host`, then
+  runs the scanner over Docker `--network=host`. Omitting `--project-key` and
+  `SONARQUBE_PROJECT_KEY` derives a repo-and-branch key and warns; there is no
+  shared `local-scan` default. After the scan,
   `./bin/sonar-issues --local list --project-key <key>` /
   `./bin/sonar-issues --local export --workspace <PROJECT> --refresh` produces
   `.sft/issue-checklist.md` (schema `easyscan.issue-checklist/v2`, `source=sonar`).
