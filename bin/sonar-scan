@@ -26,7 +26,14 @@ Usage: $(basename "$0") [options]
 
   --workspace PATH            Project root to scan (default: desktop.env / \$PWD)
   --sources CSV               Relative source dirs (default: .)
-  --project-key KEY           Override project key (default: from context / sonar-local.env)
+  --project-key KEY           Sonar project key. When omitted, SONARQUBE_PROJECT_KEY
+                              is used (environment, named context, or
+                              sonar-local.env). If that is unset, a key is
+                              derived from the repo name and sanitized branch,
+                              or from the workspace directory name, and a
+                              warning is printed. Community edition keeps one
+                              result per key; pass --project-key for a stable
+                              unique key.
   --context NAME              Named analysis context (sonar-context)
   --exclusions CSV            Override sonar.exclusions (default hides **/bin/**,**/tests/**,…)
   --compile-commands PATH     Relative path to compile_commands.json (CFamily Compilation DB mode)
@@ -80,7 +87,6 @@ fi
 
 : "${SONARQUBE_URL:=http://127.0.0.1:9000}"
 : "${SONARQUBE_TOKEN:?Set SONARQUBE_TOKEN in ~/.config/sft/sonar-local.env (run sonar-local-up)}"
-PROJECT_KEY="${PROJECT_KEY:-${SONARQUBE_PROJECT_KEY:-local-scan}}"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "docker is required" >&2
@@ -103,6 +109,15 @@ if [[ "$SONARQUBE_URL" == *"127.0.0.1"* ]] || [[ "$SONARQUBE_URL" == *"localhost
     exit 1
   fi
 fi
+
+# After the on-demand re-exec so the warning is printed once. Explicit
+# --project-key wins; then SONARQUBE_PROJECT_KEY from the environment or the
+# env files sourced above; otherwise lib/default_project_key.py derives a key.
+PROJECT_KEY="$(
+  python3 "$ROOT/lib/default_project_key.py" \
+    --workspace "$WORKSPACE" \
+    --explicit="$PROJECT_KEY"
+)"
 
 echo "==> Sonar scan"
 echo "    url=$SONARQUBE_URL"
