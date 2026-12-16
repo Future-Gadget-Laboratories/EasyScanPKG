@@ -205,10 +205,29 @@ class RendererTests(unittest.TestCase):
 
     def test_css_sets_background_and_aa_colors(self) -> None:
         doc = render_html(_report())
-        self.assertIn("background:#fff", doc)
-        self.assertIn(".MAJOR{background:#a84300}", doc)
-        self.assertIn(".UNKNOWN{background:#596566}", doc)
-        self.assertIn(".src{color:#595959", doc)
+        light_tokens = {
+            "fg": "#1d1d1f", "bg": "#fff", "h2-border": "#ddd", "cell-border": "#eee",
+            "code-bg": "#f4f4f5", "badge-fg": "#fff", "blocker": "#7a0c2e",
+            "critical": "#c0392b", "major": "#a84300", "minor": "#2471a3", "info": "#5d6d7e",
+            "unknown": "#596566", "pass": "#1e7b34", "fail": "#b00020",
+            "details-border": "#ddd", "hint": "#555", "changed": "#8a4b00", "src": "#595959",
+        }
+        for name, value in light_tokens.items():
+            self.assertIn(f"--es-{name}:{value}", doc)
+        for rule in (
+            "body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:1000px;color:var(--es-fg);background:var(--es-bg)",
+            ".MAJOR{background:var(--es-major)}", ".UNKNOWN{background:var(--es-unknown)}",
+            ".src{color:var(--es-src)",
+        ):
+            self.assertIn(rule, doc)
+        self.assertIn("@media (prefers-color-scheme: dark)", doc)
+        self.assertIn("--es-bg:#1d1f21", doc)
+        self.assertIn("@media (max-width: 640px)", doc)
+        self.assertIn("@media print", doc)
+        self.assertIn("thead th{position:sticky;top:0;background:var(--es-bg)}", doc)
+
+    def test_html_has_viewport_meta(self) -> None:
+        self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', render_html(_report()))
 
     def test_markdown_has_checklist_and_hints(self) -> None:
         md = render_markdown(_report())

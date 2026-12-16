@@ -18,15 +18,16 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from report_style import (
-    _CSS,
     BADGE_CLASS,
     FAIL_CLASS,
     SEVERITY_ORDER,
     SUCCESS_CLASS,
     UNKNOWN,
+    VIEWPORT_META,
     normalize_severity,
     pad_display,
     severity_rank,
+    style_tag,
 )
 from scanners.gate import gated_issues
 
@@ -388,9 +389,9 @@ def render_html(report: Mapping[str, Any]) -> str:
     body.append("<h2>Findings by file</h2>")
     body += _html_groups(report["groups"], report["hints"], show_changed=bool(report["changed_from"]))
     return (
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">" + VIEWPORT_META +
         f"<title>EasyScan report: {_h(report['project_key'])}</title>"
-        f"<style>{_CSS}</style></head><body><main>\n" + "\n".join(body) + "\n</main></body></html>\n"
+        f"{style_tag()}</head><body><main>\n" + "\n".join(body) + "\n</main></body></html>\n"
     )
 
 
