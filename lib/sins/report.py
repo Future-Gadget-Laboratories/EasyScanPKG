@@ -17,14 +17,14 @@ from report_style import (
     BADGE_CLASS,
     FAIL_CLASS,
     SUCCESS_CLASS,
+    VIEWPORT_META,
     display_width,
     escape_terminal_controls,
     normalize_severity,
     pad_display,
     severity_rank,
-    truncate_display,
     style_tag,
-    VIEWPORT_META,
+    truncate_display,
 )
 
 from . import RULES_VERSION

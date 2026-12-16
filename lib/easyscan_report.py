@@ -23,11 +23,11 @@ from report_style import (
     SEVERITY_ORDER,
     SUCCESS_CLASS,
     UNKNOWN,
+    VIEWPORT_META,
     normalize_severity,
     pad_display,
     severity_rank,
     style_tag,
-    VIEWPORT_META,
 )
 from scanners.gate import gated_issues
 
