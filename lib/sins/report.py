@@ -14,7 +14,6 @@ from textwrap import wrap
 from typing import Any
 
 from report_style import (
-    _CSS,
     BADGE_CLASS,
     FAIL_CLASS,
     SUCCESS_CLASS,
@@ -24,6 +23,8 @@ from report_style import (
     pad_display,
     severity_rank,
     truncate_display,
+    style_tag,
+    VIEWPORT_META,
 )
 
 from . import RULES_VERSION
@@ -251,8 +252,8 @@ def html_report(report: dict[str, Any], verdict: str) -> str:
     verdict_class = SUCCESS_CLASS if verdict == _SUCCESS_VERDICT else FAIL_CLASS
     lines = [
         '<!doctype html>',
-        '<html lang="en"><head><meta charset="utf-8"><title>sins report</title>',
-        f"<style>{_CSS}</style></head><body><main>",
+        '<html lang="en"><head><meta charset="utf-8">' + VIEWPORT_META + '<title>sins report</title>',
+        f"{style_tag()}</head><body><main>",
         "<h1>sins report</h1>",
         f'<p class="{verdict_class}"><strong>{escape(_summary(report, verdict))}</strong></p>',
     ]

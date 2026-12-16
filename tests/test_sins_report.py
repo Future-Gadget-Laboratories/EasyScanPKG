@@ -13,11 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from report_style import display_width, pad_display, truncate_display
 from sins.regex_engine import Finding
-from sins.report import make_report, text_report
+from sins.report import html_report, make_report, text_report
 from sins.rules import load_rule
 
 
 class ReportTests(unittest.TestCase):
+    def test_html_uses_shared_styles_and_viewport(self) -> None:
+        doc = html_report(make_report(Path.cwd(), [], []), "PASS")
+        self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', doc)
+        self.assertIn("--es-bg:#fff", doc)
+        self.assertIn("@media (prefers-color-scheme: dark)", doc)
+
     def test_path_counts_and_totals_reconcile(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rule.toml"
