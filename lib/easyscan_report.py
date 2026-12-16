@@ -18,8 +18,15 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from report_style import (
-    _CSS, BADGE_CLASS, FAIL_CLASS, PASS_CLASS, SEVERITY_ORDER, UNKNOWN,
-    normalize_severity, pad_display, severity_rank,
+    _CSS,
+    BADGE_CLASS,
+    FAIL_CLASS,
+    SEVERITY_ORDER,
+    SUCCESS_CLASS,
+    UNKNOWN,
+    normalize_severity,
+    pad_display,
+    severity_rank,
 )
 from scanners.gate import gated_issues
 
@@ -359,7 +366,7 @@ def render_html(report: Mapping[str, Any]) -> str:
     gate = _gate_text(report)
     gate_html = ""
     if gate:
-        verdict_class = FAIL_CLASS if report["failing"] else PASS_CLASS
+        verdict_class = FAIL_CLASS if report["failing"] else SUCCESS_CLASS
         gate_html = f'<p class="{verdict_class}">{_h(gate)}</p>'
     body = [
         f"<h1>EasyScan report: <code>{_h(report['project_key'])}</code></h1>",

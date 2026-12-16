@@ -137,7 +137,7 @@ def _scan(args: argparse.Namespace) -> int:
     text_output = args.json_out != "-" and args.format == "text"
     if args.json_out != "-":
         if text_output:
-            color = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
+            color = sys.stdout.isatty() and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
             print(text_report(report, severities, verdict, detail=args.detail, color=color, summary_line=summary))
         elif args.format == "json":
             print(json.dumps(report, indent=2))

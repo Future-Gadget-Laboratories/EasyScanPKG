@@ -14,8 +14,16 @@ from textwrap import wrap
 from typing import Any
 
 from report_style import (
-    _CSS, BADGE_CLASS, FAIL_CLASS, PASS_CLASS, display_width,
-    normalize_severity, pad_display, severity_rank, truncate_display,
+    _CSS,
+    BADGE_CLASS,
+    FAIL_CLASS,
+    SUCCESS_CLASS,
+    display_width,
+    escape_terminal_controls,
+    normalize_severity,
+    pad_display,
+    severity_rank,
+    truncate_display,
 )
 
 from . import RULES_VERSION
@@ -65,12 +73,9 @@ def make_report(repo: Path, rules: list[Rule], findings: list[Finding]) -> dict[
 
 _HEADERS = ("SIN", "SEVERITY", "COUNT", "THRESH", "MORTAL", "FIXABLE", "TOP PATHS")
 _COMPACT_HEADERS = ("SIN", "SEV", "COUNT", "THR", "MORTAL", "FIXABLE", "PATHS")
-_TERMINAL_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-_ANSI_COLORS = {"PASS": 32, "FAIL": 31, "INCOMPLETE": 33, "ERROR": 31}
-
-
-def _terminal_text(text: str) -> str:
-    return _TERMINAL_CONTROLS.sub(lambda match: f"\\x{ord(match[0]):02x}", text)
+_MIN_TABLE_WIDTH = 2 * len(_HEADERS) - 1  # One column per cell and one space between cells.
+_SUCCESS_VERDICT = "PASS"
+_ANSI_COLORS = {_SUCCESS_VERDICT: 32, "FAIL": 31, "INCOMPLETE": 33, "ERROR": 31}
 
 
 def _color(text: str, label: str, enabled: bool) -> str:
@@ -94,7 +99,7 @@ def _summary(report: dict[str, Any], verdict: str, *, terminal: bool = False) ->
     fixable = sum(row["count_unforgiven"] for row in report["sins"] if row["fixable"] in {"auto", "template"})
     repo = Path(report["repo"]).name or "/"
     if terminal:
-        repo = _terminal_text(repo)
+        repo = escape_terminal_controls(repo)
     findings = _count_label(report["totals"]["unforgiven"], "finding")
     errors = _count_label(len(report["engine_errors"]), "engine error")
     return (f"sins: {repo} {verdict}, "
@@ -103,15 +108,17 @@ def _summary(report: dict[str, Any], verdict: str, *, terminal: bool = False) ->
 
 def _totals_lines(report: dict[str, Any], verdict: str, width: int, color: bool) -> list[str]:
     totals = report["totals"]
-    prefix = f"Totals: {totals['unforgiven']} unforgiven, {totals['new']} new, {totals['mortal_over']}"
-    error_count = len(report["engine_errors"])
+    prefix = f"Totals: {totals['unforgiven']} unforgiven, {totals['new']} new"
+    over = totals["mortal_over"]
+    errors = _count_label(len(report["engine_errors"]), "engine error")
     suffix = f" | Verdict: {verdict}"
-    line = f"{prefix} mortal over threshold, {_count_label(error_count, 'engine error')}{suffix}"
-    if len(line) > width:
-        line = f"{prefix} over threshold, {_count_label(error_count, 'engine error')}{suffix}"
-    if len(line) > width:
-        line = f"{prefix} over, {_count_label(error_count, 'engine error')} | {verdict}"
-    return [part.replace(verdict, _color(verdict, verdict, color)) for part in wrap(line, width)]
+    lines = [f"{prefix}, {over} mortal over threshold, {errors}{suffix}"]
+    counts = f"{prefix}, {over} over threshold"
+    if len(lines[0]) > width:
+        lines = [f"{counts}, {errors}{suffix}"]
+    if len(lines[0]) > width:
+        lines = [counts, f"{errors} | {verdict}"]
+    return [part.replace(verdict, _color(verdict, verdict, color)) for line in lines for part in wrap(line, width)]
 
 
 def _location(finding: dict[str, Any]) -> str:
@@ -133,7 +140,7 @@ def _table_rows(report: dict[str, Any], severities: dict[str, str]) -> list[tupl
         paths = sorted(entry["by_path"].items(), key=lambda item: (-item[1], item[0]))
         tops = ", ".join(f"{path} ({count})" for path, count in paths[:3]) or "-"
         severity = normalize_severity(severities.get(rule_id))
-        key = (-severity_rank(severity), rule_id, paths[0][0] if paths else "")
+        key = (-severity_rank(severity), rule_id)
         rows.append((key, (
             rule_id,
             severity,
@@ -141,7 +148,7 @@ def _table_rows(report: dict[str, Any], severities: dict[str, str]) -> list[tupl
             "∞" if entry["threshold"] is None else str(entry["threshold"]),
             "yes" if entry["mortal"] else "no",
             entry["fixable"],
-            _terminal_text(tops),
+            escape_terminal_controls(tops),
         )))
     return [row for _, row in sorted(rows, key=lambda item: item[0])]
 
@@ -155,21 +162,22 @@ def text_report(
     headings = _HEADERS
     widths = [max(map(display_width, column)) for column in zip(headings, *rows)]
     terminal_width = shutil.get_terminal_size(fallback=(80, 24)).columns
+    table_width = max(terminal_width, _MIN_TABLE_WIDTH)
     gaps = len(widths) - 1
     minimum = sum(widths[:-1]) + len(headings[-1])
-    if minimum + gaps > terminal_width:
+    if minimum + gaps > table_width:
         headings = _COMPACT_HEADERS
         widths = [max(map(display_width, column)) for column in zip(headings, *rows)]
-    gap = "  " if sum(widths) + 2 * gaps <= terminal_width else " "
+    gap = "  " if sum(widths) + 2 * gaps <= table_width else " "
     # Keep the numeric and status columns intact, then divide remaining space
     # between rule IDs and paths. Retain at least enough space for each heading.
-    available = terminal_width - sum(widths[1:-1]) - len(gap) * gaps
+    available = table_width - sum(widths[1:-1]) - len(gap) * gaps
     min_path = len(headings[-1])
     widths[0] = min(widths[0], max(len(headings[0]), available - min_path))
     widths[-1] = min(widths[-1], max(min_path, available - widths[0]))
     # Below the compact headings' minimum, keep all seven columns visible
     # down to a column per cell and preserve ERROR for as long as it fits.
-    overflow = max(0, sum(widths) + len(gap) * gaps - terminal_width)
+    overflow = max(0, sum(widths) + len(gap) * gaps - table_width)
     for index in (6, 0, 5, 4, 3, 1, 2):
         reduction = min(overflow, widths[index] - 1)
         widths[index] -= reduction
@@ -187,8 +195,8 @@ def text_report(
     if detail:
         lines.extend(["", "Unforgiven findings:"])
         details = [
-            _terminal_text(f"{_location(item)}  {normalize_severity(item['severity'])}  "
-                           f"{item['sin']}  {item['message']}")
+            escape_terminal_controls(f"{_location(item)}  {normalize_severity(item['severity'])}  "
+                                     f"{item['sin']}  {item['message']}")
             for item in _unforgiven(report)
         ]
         lines.extend(details or ["(none)"])
@@ -209,7 +217,7 @@ def _groups(report: dict[str, Any]) -> dict[str, dict[str, list[dict[str, Any]]]
 
 
 def _md(text: str) -> str:
-    escaped = html.escape(" ".join(text.splitlines()), quote=False)
+    escaped = html.escape(" ".join(escape_terminal_controls(text).splitlines()), quote=False)
     return re.sub(r"([\\|`*_\[\]#])", r"\\\1", escaped)
 
 
@@ -237,8 +245,10 @@ def markdown_report(report: dict[str, Any], verdict: str) -> str:
 
 
 def html_report(report: dict[str, Any], verdict: str) -> str:
-    escape = html.escape
-    verdict_class = PASS_CLASS if verdict == "PASS" else FAIL_CLASS
+    def escape(text: str) -> str:
+        return html.escape(escape_terminal_controls(text))
+
+    verdict_class = SUCCESS_CLASS if verdict == _SUCCESS_VERDICT else FAIL_CLASS
     lines = [
         '<!doctype html>',
         '<html lang="en"><head><meta charset="utf-8"><title>sins report</title>',

@@ -2,9 +2,9 @@
 
 `sins` is a local, rule based scanner that reports recurring code and text
 patterns using Paladin's mortal/venial vocabulary. It includes a standard
-library TOML loader, regex and pinned ast-grep engines, text, JSON, Markdown, and HTML reports,
-and rule example checks. Rules are additions: repo-local rules cannot
-replace a built-in ID.
+library TOML loader, regex and pinned ast-grep engines, text, JSON, Markdown,
+and HTML reports, and rule example checks. Rules are additions: repo-local
+rules cannot replace a built-in ID.
 
 ## Rule format
 
@@ -164,10 +164,11 @@ The default text table shows each rule's severity, unforgiven count,
 threshold (`∞` for unlimited), mortal and fixable status, and top paths.
 Rules are ordered by severity (worst first), then rule ID. The table shortens
 headings and uses ellipses where space is limited, prioritizing rule IDs over
-paths. Below the table, totals show unforgiven and new findings, rules over
+paths. The table uses a minimum of 13 columns, one per field plus separators.
+Below the table, totals show unforgiven and new findings, rules over
 the mortal threshold, engine errors, and the verdict. Unset terminal dimensions
-default to 80 columns. Verdict and error colors require a TTY, an unset
-`NO_COLOR`, and a `TERM` value other than `dumb`.
+default to 80 columns. Verdict and error colors require a TTY, an unset or
+empty `NO_COLOR`, and a `TERM` value other than `dumb`.
 
 The final line reports the repo name, verdict, unforgiven findings, mortal
 findings, fixable findings, and engine errors. `FAIL` means the selected

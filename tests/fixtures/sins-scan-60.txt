@@ -1,6 +1,7 @@
 SIN                SEV   COUNT THR MORTAL FIXABLE  PATHS
 sample-sin         MAJOR     4   0 yes    template 界-café-…
 todo-without-owner MINOR     2   ∞ no     manual   a.txt (1…
-Totals: 6 unforgiven, 0 new, 1 over, 0 engine errors | FAIL
+Totals: 6 unforgiven, 0 new, 1 over threshold
+0 engine errors | FAIL
 
 sins: demo FAIL, 6 findings (4 mortal, 4 fixable), 0 engine errors

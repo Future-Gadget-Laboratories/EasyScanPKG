@@ -151,11 +151,13 @@ class CliTests(unittest.TestCase):
                 "sin", "path", "line", "col", "end_line", "end_col", "severity",
                 "message", "forgiven", "fingerprint", "new", "fix",
             })
-            rc_dash, dash_out = invoke("scan", "--repo", str(repo), "--rules-dir", str(rules),
-                "--rule", "sample-sin", "--json", "-", "--format", "html")
-            self.assertEqual(rc_dash, FINDINGS)
-            self.assertEqual(json.loads(dash_out)["totals"]["findings"], 1)
-            self.assertEqual(dash_out.count('"schema"'), 1)
+            for fmt in ("json", "html"):
+                with self.subTest(fmt=fmt):
+                    rc_dash, dash_out = invoke("scan", "--repo", str(repo), "--rules-dir", str(rules),
+                        "--rule", "sample-sin", "--json", "-", "--format", fmt)
+                    self.assertEqual(rc_dash, FINDINGS)
+                    self.assertEqual(json.loads(dash_out)["totals"]["findings"], 1)
+                    self.assertEqual(dash_out.count('"schema"'), 1)
             rc_list, list_out = invoke("list", "--repo", str(repo), "--rules-dir", str(rules))
             self.assertEqual(rc_list, OK)
             self.assertIn("ast-sin", list_out)
@@ -252,7 +254,8 @@ class ScanOutputTests(unittest.TestCase):
     def test_color_requires_tty_and_respects_environment(self) -> None:
         for env, tty, expected in (
             ({"TERM": "xterm"}, True, True),
-            ({"TERM": "xterm", "NO_COLOR": ""}, True, False),
+            ({"TERM": "xterm", "NO_COLOR": ""}, True, True),
+            ({"TERM": "xterm", "NO_COLOR": "0"}, True, False),
             ({"TERM": "dumb"}, True, False),
             ({"TERM": "xterm"}, False, False),
         ):
@@ -266,10 +269,23 @@ class ScanOutputTests(unittest.TestCase):
                 self.assertTrue(totals.endswith("Verdict: \x1b[31mFAIL\x1b[0m" if expected else "Verdict: FAIL"))
                 self.assertEqual(totals.count("\x1b["), 2 if expected else 0)
 
-    def test_very_narrow_terminal_keeps_table_rows_on_one_line(self) -> None:
-        with patch.dict(os.environ, {"COLUMNS": "39"}):
-            _, output, _ = capture_scan(*self.args)
-        self.assertTrue(all(display_width(line) <= 39 for line in output.splitlines()[:-1]))
+    def test_no_color_matches_uncolored_fixtures_on_a_tty(self) -> None:
+        fixtures = Path(__file__).parent / "fixtures"
+        for width in (60, 120):
+            env = {"COLUMNS": str(width), "TERM": "xterm", "NO_COLOR": "1"}
+            with self.subTest(width=width), patch.dict(os.environ, env):
+                code, output, errors = capture_scan(*self.args, tty=True)
+                self.assertEqual((code, errors), (FINDINGS, ""))
+                self.assertEqual(output, (fixtures / f"sins-scan-{width}.txt").read_text(encoding="utf-8"))
+
+    def test_narrow_terminal_keeps_table_rows_on_one_line(self) -> None:
+        for width, table_width in ((40, 40), (13, 13), (8, 13)):
+            with self.subTest(width=width), patch.dict(os.environ, {"COLUMNS": str(width)}):
+                _, output, _ = capture_scan(*self.args)
+                lines = output.splitlines()
+                self.assertTrue(lines[3].startswith("Totals:"))
+                self.assertTrue(all(display_width(line) <= table_width for line in lines[:3]))
+                self.assertTrue(all(display_width(line) <= width for line in lines[3:-1]))
 
     def test_detail_lists_only_unforgiven_findings_in_order(self) -> None:
         _, output, _ = capture_scan(*self.args, "--detail")
@@ -298,6 +314,25 @@ class ScanOutputTests(unittest.TestCase):
         self.assertIn("&lt;tag&gt;|name.txt:2:5</code> leave a bad marker | &lt;tag&gt;", html)
         self.assertNotIn("<tag>", html)
         self.assertNotIn("name.txt:3:1", html)
+
+    def test_markdown_and_html_escape_terminal_controls(self) -> None:
+        repo = self.repo.with_name("demo\x1b[0m")
+        self.repo.rename(repo)
+        path = repo / "alert\x1b[31m.txt"
+        path.write_text("bad\n", encoding="utf-8")
+        rules = Path(self.args[3])
+        rule = RULE.format(mortal="true", threshold=0)
+        rule = rule.replace("leave a bad marker", r"bad marker \u009b31m")
+        (rules / "sample.toml").write_text(rule, encoding="utf-8")
+        for fmt, backslash in (("markdown", r"\\"), ("html", "\\")):
+            with self.subTest(fmt=fmt):
+                code, output, errors = capture_scan("--repo", str(repo), *self.args[2:], "--format", fmt)
+                self.assertEqual((code, errors), (FINDINGS, ""))
+                self.assertNotIn("\x1b", output)
+                self.assertNotIn("\x9b", output)
+                self.assertIn(f"demo{backslash}x1b", output)
+                self.assertEqual(output.count(f"alert{backslash}x1b"), 2)
+                self.assertIn(f"bad marker {backslash}x9b31m", output)
 
     def test_summary_line_preserves_text_ending_and_json_stdout(self) -> None:
         expected = "sins-summary verdict=FAIL unforgiven=6 new=0 errors=0 exit=1"

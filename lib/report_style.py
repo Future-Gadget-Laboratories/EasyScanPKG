@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Any
 
 from scanners.gate import SEVERITY_RANK
 
-SEVERITY_ORDER = ("BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO")
+SEVERITY_ORDER = tuple(sorted(SEVERITY_RANK, key=SEVERITY_RANK.__getitem__, reverse=True))
 UNKNOWN = "UNKNOWN"
 BADGE_CLASS = "badge"
-PASS_CLASS = "pass"
+SUCCESS_CLASS = "pass"
 FAIL_CLASS = "fail"
+
+_TERMINAL_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 _CSS = """
 body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:1000px;color:#1d1d1f;background:#fff;line-height:1.45}
@@ -35,6 +38,11 @@ def normalize_severity(raw: Any) -> str:
 
 def severity_rank(raw: Any) -> int:
     return SEVERITY_RANK.get(normalize_severity(raw), 0)
+
+
+def escape_terminal_controls(text: str) -> str:
+    """Render control characters as visible hexadecimal escapes."""
+    return _TERMINAL_CONTROLS.sub(lambda match: f"\\x{ord(match[0]):02x}", text)
 
 
 def _char_width(char: str) -> int:
