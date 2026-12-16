@@ -20,7 +20,7 @@ from pathlib import Path, PureWindowsPath
 from . import RULES_VERSION
 from .exitcodes import ERROR, OK, select_exit_code
 from .regex_engine import Finding, _glob_match, _included, scan_rule
-from .report import make_report, text_report, write_json
+from .report import html_report, make_report, markdown_report, text_report, write_json
 from .review import ReviewToolError, check_fixes, extract_review, validate_review
 from .rules import Rule, RuleError, load_rules
 from .policy import (_comment_segments, forgiveness_for_line, load_policy, malformed_forgiveness,
@@ -42,7 +42,9 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_argument("--rules-dir", type=Path, action="append", default=[])
         sub.add_argument("--rule", action="append", default=[])
         sub.add_argument("--json", dest="json_out")
-        sub.add_argument("--format", choices=("text", "json"), default="text")
+        sub.add_argument("--format", choices=("text", "json", "markdown", "html"), default="text")
+        sub.add_argument("--detail", action="store_true", help="list unforgiven findings after the text table")
+        sub.add_argument("--summary-line", action="store_true", help="emit a machine-readable scan summary")
         sub.add_argument("--fail-on", choices=("mortal", "any", "new"), default="mortal")
         sub.add_argument("--baseline", type=Path)
         sub.add_argument("--base")
@@ -106,7 +108,7 @@ def _scan(args: argparse.Namespace) -> int:
     repo = args.repo.resolve()
     if not repo.is_dir():
         raise RuleError(f"{repo}: repo: directory does not exist or is unreadable")
-    report = _scan_report(repo, args.rules_dir, args.rule)
+    report, severities = _scan_report(repo, args.rules_dir, args.rule)
     baseline_data = load_baseline(args.baseline) if args.baseline is not None else None
     if args.fail_on == "new":
         if args.base is None and git(repo, "show-ref", "--verify", "--quiet", "refs/remotes/origin/main", check=False).returncode != 0:
@@ -118,18 +120,36 @@ def _scan(args: argparse.Namespace) -> int:
             report["warnings"] = ["policy changes were allowed for this scan"]
     if baseline_data is not None:
         mark_new(report, baseline_data)
+    totals = report["totals"]
+    failed = bool((totals.get("new", 0) or
+                   (report["policy_tampering"] and not args.allow_policy_change)) if args.fail_on == "new" else
+                  totals["mortal_over"] if args.fail_on == "mortal"
+                  else totals["unforgiven"])
+    errors = report["engine_errors"]
+    exit_code = select_exit_code(error=bool(errors), findings=failed)
+    verdict = "FAIL" if failed or (errors and totals["unforgiven"] > 0) else "INCOMPLETE" if errors else "PASS"
+    summary = None
+    if args.summary_line:
+        summary = (f"sins-summary verdict={verdict} unforgiven={totals['unforgiven']} "
+                   f"new={totals['new']} errors={len(errors)} exit={exit_code}")
     if args.json_out:
         write_json(report, args.json_out)
+    text_output = args.json_out != "-" and args.format == "text"
     if args.json_out != "-":
-        print(json.dumps(report, indent=2) if args.format == "json" else text_report(report))
-    for engine_error in report.get("engine_errors", []):
+        if text_output:
+            color = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
+            print(text_report(report, severities, verdict, detail=args.detail, color=color, summary_line=summary))
+        elif args.format == "json":
+            print(json.dumps(report, indent=2))
+        else:
+            render = markdown_report if args.format == "markdown" else html_report
+            print(render(report, verdict), end="")
+    for engine_error in errors:
         print(f"sins: {engine_error['engine']} failed for {engine_error['sin']}: {engine_error['error']}",
               file=sys.stderr)
-    failed = bool((report["totals"].get("new", 0) or
-                   (report["policy_tampering"] and not args.allow_policy_change)) if args.fail_on == "new" else
-                  report["totals"]["mortal_over"] if args.fail_on == "mortal"
-                  else report["totals"]["unforgiven"])
-    return select_exit_code(error=bool(report.get("engine_errors")), findings=failed)
+    if summary and not text_output:
+        print(summary, file=sys.stderr)
+    return exit_code
 
 
 def _forgive_findings(repo: Path, rules: list[Rule], findings: list[Finding],
@@ -216,7 +236,7 @@ def _base_report_path(args: argparse.Namespace, repo: Path) -> dict[str, Counter
     ref = args.base or "origin/main"
     base_commit = merge_base(repo, ref)
     with worktree(repo, base_commit) as snapshot:
-        base_report = _scan_report(snapshot, args.rules_dir, args.rule)
+        base_report, _ = _scan_report(snapshot, args.rules_dir, args.rule)
         if base_report.get("engine_errors"):
             raise RuleError("base snapshot scan failed: " + str(base_report["engine_errors"][0]["error"]))
         return load_baseline_data(baseline_counts(base_report))
@@ -468,8 +488,8 @@ def _rule_narrowed(old_text: str, new_text: str) -> bool:
     return old.get("match") != new.get("match") or old.get("paths") != new.get("paths")
 
 
-def _scan_report(repo: Path, dirs: list[Path], selected: list[str]) -> dict:
-    """Scan a snapshot and return its report without printing."""
+def _scan_report(repo: Path, dirs: list[Path], selected: list[str]) -> tuple[dict, dict[str, str]]:
+    """Return the stable report payload and the severity of each effective rule."""
     all_rules = load_rules(repo, dirs, [], require_implemented=False)
     rules = load_rules(repo, dirs, selected)
     policy = load_policy(repo, all_rules)
@@ -487,7 +507,7 @@ def _scan_report(repo: Path, dirs: list[Path], selected: list[str]) -> dict:
         engine_status = ast_grep.status()
         report["engine_versions"]["ast-grep"] = (
             engine_status["version"] if engine_status["hash_ok"] and engine_status["version"] else "unavailable")
-    return report
+    return report, {rule.id: rule.severity for rule in effective}
 
 
 def _baseline_write(args: argparse.Namespace) -> int:
@@ -495,7 +515,7 @@ def _baseline_write(args: argparse.Namespace) -> int:
     repo = args.repo.resolve()
     if not repo.is_dir():
         raise RuleError(f"{repo}: repo: directory does not exist or is unreadable")
-    report = _scan_report(repo, [], [])
+    report, _ = _scan_report(repo, [], [])
     target = args.out if args.out.is_absolute() else repo / args.out
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -513,12 +533,12 @@ def _diff(args: argparse.Namespace) -> int:
     base_revision = merge_base(repo, base_ref, args.head or "HEAD")
     base_snapshot = worktree(repo, base_revision)
     with base_snapshot as base_path:
-        before = _scan_report(base_path, args.rules_dir, args.rule)
+        before, _ = _scan_report(base_path, args.rules_dir, args.rule)
     if args.head:
         with worktree(repo, resolve_ref(repo, args.head)) as head_path:
-            after = _scan_report(head_path, args.rules_dir, args.rule)
+            after, _ = _scan_report(head_path, args.rules_dir, args.rule)
     else:
-        after = _scan_report(repo, args.rules_dir, args.rule)
+        after, _ = _scan_report(repo, args.rules_dir, args.rule)
     engine_errors = before.get("engine_errors", []) + after.get("engine_errors", [])
     if engine_errors:
         raise RuleError("diff scan failed: " + str(engine_errors[0]["error"]))

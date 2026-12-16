@@ -2,7 +2,7 @@
 
 `sins` is a local, rule based scanner that reports recurring code and text
 patterns using Paladin's mortal/venial vocabulary. It includes a standard
-library TOML loader, regex and pinned ast-grep engines, JSON and text reports,
+library TOML loader, regex and pinned ast-grep engines, text, JSON, Markdown, and HTML reports,
 and rule example checks. Rules are additions: repo-local rules cannot
 replace a built-in ID.
 
@@ -88,9 +88,10 @@ exclude = ["vendor/**", "generated/**"]
 
 Only `mortal_threshold` (integer >= 0), `enabled` (boolean), and `mortal`
 (boolean) are accepted per sin. Unknown sin IDs, keys, or invalid values are
-configuration errors (exit 2). Global `paths.exclude` patterns apply to every
-rule in addition to each rule's own excludes. Policy values overlay the rule
-defaults; disabled sins are omitted from the scan.
+configuration errors (exit 2). Use `[paths] exclude` in `.sins/policy.toml` as
+the repo's ignore list. Global excludes apply to every rule in addition to
+each rule's own excludes. Policy values overlay the rule defaults. Disabled
+sins are omitted from the scan.
 
 Forgiveness must be in a real comment and include a reason:
 
@@ -155,7 +156,44 @@ configuration still exits 2.
 can be repeated to select rules. `--fail-on mortal` is the default;
 `--fail-on any` gates on every unforgiven finding. `scan` and `count` have identical
 behavior and both print the count table by default. `--json OUT` also writes a
-report file (`-` writes JSON to stdout); `--format json` prints it to stdout.
+report file. Both `--json -` and `--format json` print only JSON to stdout.
+
+### Scan output
+
+The default text table shows each rule's severity, unforgiven count,
+threshold (`∞` for unlimited), mortal and fixable status, and top paths.
+Rules are ordered by severity (worst first), then rule ID. The table shortens
+headings and uses ellipses where space is limited, prioritizing rule IDs over
+paths. Below the table, totals show unforgiven and new findings, rules over
+the mortal threshold, engine errors, and the verdict. Unset terminal dimensions
+default to 80 columns. Verdict and error colors require a TTY, an unset
+`NO_COLOR`, and a `TERM` value other than `dumb`.
+
+The final line reports the repo name, verdict, unforgiven findings, mortal
+findings, fixable findings, and engine errors. `FAIL` means the selected
+`--fail-on` policy triggered or an engine failed and the scan found at least
+one unforgiven finding. `INCOMPLETE` means an engine failed, the policy passed,
+and there were zero unforgiven findings. `PASS` means the policy passed and
+every engine ran successfully. Engine failures show `ERROR` in affected rows,
+list the failed engine and rule pairs, and exit 2 even when the verdict is
+`FAIL`.
+
+Add `--detail` to list each unforgiven finding after the text table with its
+`path:line:col`, severity, rule ID, and message. Details are ordered by
+severity, rule ID, path, line, and column. Use `--format markdown` or
+`--format html` to get a verdict and all unforgiven findings grouped by file
+and rule, with severity labels and full locations. JSON retains forgiven
+findings.
+
+Add `--summary-line` for a machine-readable line with the verdict, unforgiven
+and new finding counts, engine error count, and exit code:
+
+```text
+sins-summary verdict=PASS unforgiven=0 new=0 errors=0 exit=0
+```
+
+It appears before the final verdict line in text output and on stderr for
+JSON, Markdown, and HTML output.
 
 ## Exit codes
 
