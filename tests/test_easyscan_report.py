@@ -275,6 +275,22 @@ class RendererTests(unittest.TestCase):
         self.assertNotIn("--es-", print_block)
         self.assertIn("@media (max-width: 640px)", blocks)
 
+    def test_severity_strip_leads_the_html_and_matches_counts(self) -> None:
+        report = _report()
+        doc = render_html(report)
+        strip = re.search(r'<ul class="sev-strip" aria-label="Open findings by severity">(.*?)</ul>', doc)
+        self.assertIsNotNone(strip)
+        self.assertLess(doc.index("<h1>"), strip.start())
+        self.assertLess(strip.end(), doc.index("<ul><li>project_key"))
+        chips = re.findall(r'<li class="badge ([A-Z]+)">\1 <strong>(\d+)</strong></li>', strip.group(1))
+        self.assertEqual([(level, int(count)) for level, count in chips], list(report["counts"].items()))
+        self.assertIn(".sev-strip{list-style:none;display:flex", _style_text(doc))
+
+    def test_severity_strip_shows_zero_counts_for_empty_checklist(self) -> None:
+        report = build_report(_checklist([]), remediation={})
+        chips = re.findall(r'<li class="badge ([A-Z]+)">\1 <strong>(\d+)</strong></li>', render_html(report))
+        self.assertEqual(chips, [(level, "0") for level in report["counts"]])
+
     def test_html_has_viewport_meta(self) -> None:
         self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', render_html(_report()))
 
