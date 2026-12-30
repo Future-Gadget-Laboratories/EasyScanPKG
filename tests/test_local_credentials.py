@@ -122,3 +122,66 @@ class LocalSeriesBootstrapTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CredentialSeriesChoiceTests(unittest.TestCase):
+    def _series(self, root: Path):
+        creds = root / "credentials"
+        local_env = root / "sonar-local.env"
+
+        def fake_generate(name: str, token_type: str, _password: str) -> tuple[str, str]:
+            return f"squ_{name}_secret_value", token_type
+
+        patches = [
+            mock.patch.object(lc, "CREDENTIALS_DIR", creds),
+            mock.patch.object(lc, "INDEX_PATH", creds / "index.json"),
+            mock.patch.object(env_write, "LOCAL_ENV", local_env),
+            mock.patch.object(ls, "is_running", return_value=True),
+            mock.patch.object(ls, "ensure_token", return_value="squ_agent_secret_value"),
+            mock.patch.object(ls, "_ensure_admin_password", return_value="Admin!1Aa"),
+            mock.patch.object(ls, "_generate_named_token", side_effect=fake_generate),
+        ]
+        return creds, patches
+
+    def test_series_keeps_user_selected_active_credential(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            creds, patches = self._series(Path(tmp))
+            for p in patches:
+                p.start()
+            try:
+                health = mock.patch.object(ls, "check_server")
+                h = health.start()
+                h.return_value.status = ls.AuthStatus.UNAUTHORIZED
+                try:
+                    ls.ensure_local_credential_series()
+                    lc.use_local_credential("scanner")
+                    summary = ls.ensure_local_credential_series()
+                finally:
+                    health.stop()
+            finally:
+                for p in patches:
+                    p.stop()
+            self.assertEqual(summary["active"], "scanner")
+            self.assertEqual(
+                read_env_file(Path(tmp) / "sonar-local.env")["SONARQUBE_TOKEN"],
+                "squ_sft-local-scanner_secret_value",
+            )
+
+    def test_credential_file_is_private_when_created(self) -> None:
+        modes: list[int] = []
+        real_replace = os.replace
+
+        def spy(src, dst):
+            modes.append(stat.S_IMODE(os.stat(src).st_mode))
+            return real_replace(src, dst)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            creds = Path(tmp) / "credentials"
+            with mock.patch.object(lc, "CREDENTIALS_DIR", creds), mock.patch.object(
+                lc, "INDEX_PATH", creds / "index.json"
+            ), mock.patch.object(env_write, "LOCAL_ENV", Path(tmp) / "sonar-local.env"), mock.patch(
+                "os.replace", side_effect=spy
+            ):
+                lc.store_local_credential("agent", "http://127.0.0.1:9000", "squ_secret_token")
+        self.assertTrue(modes)
+        self.assertTrue(all(m == 0o600 for m in modes), modes)

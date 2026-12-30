@@ -75,8 +75,9 @@ def main() -> int:
     else:
         st = start(wait=True)
     token = ensure_token()
-    login = admin_login()
     series = ensure_local_credential_series()
+    # Read the admin login after the series step, which may create the password.
+    login = admin_login()
     series["directory"] = credential_paths()["directory"]
     payload = {
         "ok": True,

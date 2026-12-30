@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
-from env_write import CONFIG_DIR, LOCAL_ENV, read_env_file, update_local_credentials
+from env_write import CONFIG_DIR, LOCAL_ENV, read_env_file, update_local_credentials, write_private
 
 CREDENTIALS_DIR = CONFIG_DIR / "credentials"
 INDEX_PATH = CREDENTIALS_DIR / "index.json"
@@ -114,7 +114,7 @@ def _write_index(data: dict) -> None:
         "active": data.get("active"),
         "entries": safe_entries,
     }
-    INDEX_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    write_private(INDEX_PATH, json.dumps(payload, indent=2) + "\n")
     _chmod_private(INDEX_PATH)
 
 
@@ -202,8 +202,7 @@ def store_local_credential(
     ]
     if project_key:
         lines.append(f"SONARQUBE_PROJECT_KEY={project_key}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    _chmod_private(path)
+    write_private(path, "\n".join(lines) + "\n")
 
     index = _read_index()
     entries = [e for e in index.get("entries") or [] if e.get("name") != cleaned]

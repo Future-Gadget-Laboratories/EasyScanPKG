@@ -92,3 +92,32 @@ class AdminLoginTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminReadinessTests(unittest.TestCase):
+    def test_waits_for_default_admin_when_container_already_running(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home" / "sonar-local-admin.json"
+            workspace = Path(tmp) / "proj" / ".sft" / "sonar-local-admin.json"
+            default_ok = {"ready": False}
+
+            def validate(login: str, password: str) -> bool:
+                return password == "admin" and default_ok["ready"]
+
+            def wait(**kwargs: object) -> bool:
+                default_ok["ready"] = True
+                return True
+
+            with mock.patch.object(ls, "ADMIN_STATE", home), mock.patch.object(
+                ls, "workspace_admin_state", return_value=workspace
+            ), mock.patch.object(ls, "is_running", return_value=True), mock.patch.object(
+                ls, "_validate_credentials", side_effect=validate
+            ), mock.patch.object(
+                ls, "_wait_default_admin_ready", side_effect=wait
+            ) as waited, mock.patch.object(
+                ls, "_rotate_admin_password", return_value="Rotated!1Aa"
+            ) as rotate:
+                password = ls._ensure_admin_password()
+            waited.assert_called_once()
+            rotate.assert_called_once()
+            self.assertEqual(password, "Rotated!1Aa")

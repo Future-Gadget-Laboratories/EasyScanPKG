@@ -703,7 +703,7 @@ def _save_admin_state(data: dict) -> None:
 def _generate_admin_password() -> str:
     # SonarQube 26 requires a letter, a digit, and a special character.
     # Avoid ! $ ` \\ — bash history expansion kicks those lines back.
-    return f"Aa1{secrets.token_hex(8)}#"
+    return f"Aa1{secrets.token_hex(16)}#"
 
 
 def _admin_reset_hint() -> str:
@@ -746,7 +746,9 @@ def _ensure_admin_password() -> str:
     if _validate_credentials("admin", "admin"):
         return _rotate_admin_password(state)
 
-    if not is_running() and _wait_default_admin_ready():
+    # Wait whether or not the container was already up: a running server can
+    # still be starting its auth API.
+    if _wait_default_admin_ready():
         return _rotate_admin_password(state)
 
     home = ADMIN_STATE
@@ -901,7 +903,9 @@ def ensure_local_credential_series(*, project_key: str | None = None) -> dict:
                 kind="USER_TOKEN",
                 project_key=project_key,
                 purpose=purpose,
-                activate=True,
+                # Activate only when nothing is active yet; store_local_credential
+                # does that itself. Forcing it here undid a user's `use` choice.
+                activate=False,
             )
             continue
         try:
