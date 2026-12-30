@@ -55,7 +55,8 @@ a checklist, when a checklist records no analyzer that ran, when any analyzer
 has a reason starting with `error` in `sources_skipped` (the harness writes `error: ...`), or a skip reason that is not text, when the base and head scans ran
 different sets of analyzers, when `open_count` is missing or does not equal the
 number of listed issues, when an issue entry is not an object or lacks a rule
-or file, when `sources_skipped` is malformed, or when git cannot resolve the refs or diff.
+or file, when `sources_skipped` is present but not an object (including an
+explicit `null`; an absent `sources_skipped` is allowed), or when git cannot resolve the refs or diff.
 
 ## Limits
 

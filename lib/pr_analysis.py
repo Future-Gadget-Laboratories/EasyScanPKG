@@ -231,8 +231,9 @@ def _analyzer_problems(payload: Mapping[str, Any], label: str) -> list[str]:
     if (not isinstance(run, list) or not run
             or not all(isinstance(item, str) and item.strip() for item in run)):
         problems.append(f"{label} checklist records no analyzer that ran")
-    skipped = payload.get("sources_skipped")
-    if skipped is not None and not isinstance(skipped, Mapping):
+    # An absent key means nothing was skipped; an explicit null is malformed.
+    skipped = payload.get("sources_skipped", {})
+    if not isinstance(skipped, Mapping):
         problems.append(f"{label} checklist has a malformed sources_skipped value")
         return problems
     for name, reason in sorted((skipped or {}).items(), key=lambda kv: str(kv[0])):

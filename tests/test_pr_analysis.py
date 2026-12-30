@@ -414,31 +414,40 @@ class Round2RegressionTests(unittest.TestCase):
 class Round3RegressionTests(unittest.TestCase):
     def test_cli_markdown_with_non_utf8_filename(self) -> None:
         name = os.fsdecode(b"caf\xe9.py")
+        renamed = os.fsdecode(b"caf\xe9_new.py")
+        escaped = "caf\\udce9.py"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fx = RepoFixture(root)
             try:
                 fx.write("a.py", BASE_PY)
-                fx.commit("base")
+                (root / name).write_bytes(BASE_PY.encode())
+                fx.commit("base with non-utf8 name")
                 git(root, "checkout", "-q", "-b", "feature")
-                fx.write(name, BASE_PY)
-                fx.commit("add non-utf8 name")
-                git(root, "mv", name, os.fsdecode(b"caf\xe9_new.py"))
+                git(root, "mv", name, renamed)
                 fx.commit("rename")
             except (UnicodeEncodeError, OSError) as exc:
                 self.skipTest(f"file system rejects this name: {exc}")
             (root / "base.json").write_text(json.dumps(checklist([])), encoding="utf-8")
             (root / "head.json").write_text(json.dumps(checklist([])), encoding="utf-8")
             env = dict(os.environ, LC_ALL="C.UTF-8", PYTHONIOENCODING="utf-8")
+            cli = [sys.executable, str(ROOT / "bin" / "easyscan-pr"), "--repo", str(root),
+                   "--base", "main", "--base-issues", str(root / "base.json"),
+                   "--head-issues", str(root / "head.json")]
             proc = subprocess.run(
-                [sys.executable, str(ROOT / "bin" / "easyscan-pr"), "--repo", str(root),
-                 "--base", "main", "--base-issues", str(root / "base.json"),
-                 "--head-issues", str(root / "head.json"),
-                 "--json-out", str(root / "out.json"), "--md-out", str(root / "out.md")],
+                [*cli, "--json-out", str(root / "out.json"), "--md-out", str(root / "out.md")],
                 capture_output=True, text=True, check=False, env=env)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertNotIn("UnicodeEncodeError", proc.stderr)
-            self.assertIn("Verdict: PASS", (root / "out.md").read_text(encoding="utf-8"))
+            markdown = (root / "out.md").read_text(encoding="utf-8")
+            self.assertIn("Verdict: PASS", markdown)
+            self.assertIn(escaped, markdown)
+            self.assertEqual(json.loads((root / "out.json").read_text())["renames"],
+                             {name: renamed})
+            stdout_only = subprocess.run(cli, capture_output=True, text=True, check=False, env=env)
+            self.assertEqual(stdout_only.returncode, 0, stdout_only.stderr)
+            self.assertNotIn("UnicodeEncodeError", stdout_only.stderr)
+            self.assertIn(escaped, stdout_only.stdout)
 
     def test_backslash_in_filename_is_not_a_separator(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -470,6 +479,46 @@ class SkipReasonShapeTests(unittest.TestCase):
     def test_text_skip_reasons_disabled_and_unknown_are_not_errors(self) -> None:
         for reason in ("disabled", "unknown-scanner"):
             self.assertEqual(pa.checklist_problems(checklist([], skipped={"semgrep": reason}), "head"), [])
+
+
+class Round4RegressionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.fx = RepoFixture(Path(self._tmp.name))
+        self.fx.write("a.py", BASE_PY)
+        self.fx.commit("base")
+        git(self.fx.repo, "checkout", "-q", "-b", "feature")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def compare(self, base_cl: dict, head_cl: dict) -> dict:
+        return pa.compare_checklists(base_cl, head_cl, repo=self.fx.repo, base_ref="main",
+                                     head_ref="HEAD")
+
+    def test_explicit_null_sources_skipped_is_error(self) -> None:
+        for side in ("base", "head"):
+            bad = checklist([])
+            bad["sources_skipped"] = None
+            base_cl, head_cl = (bad, checklist([])) if side == "base" else (checklist([]), bad)
+            result = self.compare(base_cl, head_cl)
+            self.assertEqual(result["verdict"], "error", side)
+            self.assertEqual(pa.exit_code(result), 2, side)
+            self.assertTrue(any("malformed sources_skipped" in e for e in result["errors"]), side)
+
+    def test_absent_sources_skipped_is_allowed(self) -> None:
+        base_cl, head_cl = checklist([]), checklist([])
+        del base_cl["sources_skipped"]
+        del head_cl["sources_skipped"]
+        result = self.compare(base_cl, head_cl)
+        self.assertEqual(result["verdict"], "pass", result["errors"])
+        self.assertEqual(pa.exit_code(result), 0)
+
+    def test_dot_and_dot_space_file_paths_are_errors(self) -> None:
+        for path in (".", "./ ", "./", "././"):
+            result = self.compare(checklist([]), checklist([issue("python:S1", path, 1, "x")]))
+            self.assertEqual(result["verdict"], "error", repr(path))
+            self.assertEqual(pa.exit_code(result), 2, repr(path))
 
 
 if __name__ == "__main__":
