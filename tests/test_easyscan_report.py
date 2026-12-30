@@ -262,7 +262,7 @@ class RendererTests(unittest.TestCase):
 
     def test_css_dark_overrides_only_apply_on_screen(self) -> None:
         blocks = _top_blocks(_style_text(render_html(_report())))
-        dark_query = "@media (prefers-color-scheme: dark) and screen"
+        dark_query = "@media screen and (prefers-color-scheme: dark)"
         self.assertIn(dark_query, blocks)
         dark_tokens = _tokens(_top_blocks(blocks[dark_query])[":root"])
         self.assertEqual(dark_tokens, DARK_TOKENS)
