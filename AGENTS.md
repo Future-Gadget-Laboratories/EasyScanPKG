@@ -50,6 +50,9 @@ Standard dev commands are documented in `README.md` and `CONTRIBUTING.md`:
   `restart: "no"`; `SFT_SONAR_ON_DEMAND=1` makes `easyscan-scan` and
   `easyscan-check --require-local` start the stack and stop it after the last
   lease (stop only). See README "Memory, autostart and on-demand mode".
+  The generated local admin password is stored in
+  `~/.config/sft/sonar-local-admin.json` (username `admin`); it is
+  printed only with `./bin/sonar-local-up --show-password`.
 
 - **Dogfood / self-scan:** stock `sonar-scan` exclusions hide `**/bin/**`. When
   scanning EasyScanPKG itself use:
@@ -61,11 +64,6 @@ Standard dev commands are documented in `README.md` and `CONTRIBUTING.md`:
 - Config/state lives under `~/.config/sft/` (not in the repo). Secret files
   (`sonar.env`, `sonar-local.env`, `sonar-local-admin.json`) must never be committed.
   Plugin JARs cache under `~/.config/sft/plugins/` (also not committed).
-  `http://127.0.0.1:9000`, and auto-mints an admin token into
-  `~/.config/sft/sonar-local.env`. First boot takes ~40s after images are pulled.
-  Stop with `./bin/sonar-local-down`. The generated local admin password is
-  stored in `~/.config/sft/sonar-local-admin.json` (username `admin`); it is
-  printed only with `./bin/sonar-local-up --show-password`.
 
 - **Docker images** (`sonarqube:community`, `postgres:16-alpine`,
   `sonarsource/sonar-scanner-cli`, `sonarsource/sonarqube-mcp`) are pulled at
@@ -102,7 +100,3 @@ Standard dev commands are documented in `README.md` and `CONTRIBUTING.md`:
   GitHub release downloads and `semgrep.dev` are blocked by the egress policy, so
   `osv-scanner` will not install and semgrep's registry rules (`p/default`) fail —
   expected here, not a bug; CI (`scanner-harness` job) exercises both.
-
-- Config/state lives under `~/.config/sft/` (not in the repo) and is not
-  committed. Secret files (`sonar.env`, `sonar-local.env`,
-  `sonar-local-admin.json`) must never be committed.
