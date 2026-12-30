@@ -24,19 +24,30 @@ from local_server import local_ui_login  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--show-password",
+        action="store_true",
+        help="Print the admin password (hidden by default; never paste it into chat or logs)",
+    )
     args = parser.parse_args()
     try:
         info = local_ui_login()
     except RuntimeError as exc:
         print(f"local login: {exc}", file=sys.stderr)
         return 2
+    if not args.show_password:
+        info = dict(info)
+        info["password"] = None
     if args.json:
         print(json.dumps(info, indent=2))
         return 0
     print("Local Sonar UI login (this machine only):")
     print(f"  url:      {info['url']}")
     print(f"  username: {info['username']}")
-    print(f"  password: {info['password']}")
+    if args.show_password:
+        print(f"  password: {info['password']}")
+    else:
+        print("  password: (hidden; re-run with --show-password, or read the state file below)")
     print(f"  home file:      {info['state_file']}")
     print(f"  workspace file: {info.get('workspace_state_file', '')}")
     print("Both files are created on this computer when you run this command.")

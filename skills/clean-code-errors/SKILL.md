@@ -60,6 +60,8 @@ UI login is per machine. A password printed on a cloud agent or another host is 
 "$BRIDGE/bin/sonar-local-login"
 ```
 
+`sonar-local-login` prints the URL, username and state-file paths. It hides the admin password unless you pass `--show-password`; do not pass that flag in an agent session, and never copy the password into chat or logs.
+
 Open `http://127.0.0.1:9000` on the same computer. Username `admin`. If `~/.config/sft/sonar-local-admin.json` is missing, run `sonar-local-login` on that computer. It creates both that file and `<EasyScanPKG>/.sft/sonar-local-admin.json` (gitignored).
 
 The series lives in `~/.config/sft/credentials/` (mode 600):

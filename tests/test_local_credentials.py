@@ -82,6 +82,7 @@ class LocalCredentialStoreTests(unittest.TestCase):
 class LocalSeriesBootstrapTests(unittest.TestCase):
     def test_series_stores_three_names_without_returning_secrets(self) -> None:
         issued = {
+            "sft-local-agent": "squ_agent_secret_value",
             "sft-local-scanner": "squ_scanner_secret_value",
             "sft-local-issues": "squ_issues_secret_value",
         }
@@ -184,9 +185,6 @@ class CredentialSeriesChoiceTests(unittest.TestCase):
         self.assertTrue(all(m == 0o600 for m in modes), modes)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class AgentTokenSourceTests(unittest.TestCase):
     def test_series_keeps_agent_token_when_scanner_is_active(self) -> None:
@@ -217,4 +215,41 @@ class AgentTokenSourceTests(unittest.TestCase):
                 fallback.assert_not_called()
             self.assertEqual(
                 read_env_file(creds / "agent.env")["SONARQUBE_TOKEN"], "squ_agent_secret_value"
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class AgentTokenMintTests(unittest.TestCase):
+    def test_missing_agent_token_is_minted_not_taken_from_active_scanner(self) -> None:
+        def fake_generate(name: str, token_type: str, _password: str) -> tuple[str, str]:
+            return f"squ_{name}_secret_value", token_type
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            creds = root / "credentials"
+            local_env = root / "sonar-local.env"
+            with mock.patch.object(lc, "CREDENTIALS_DIR", creds), mock.patch.object(
+                lc, "INDEX_PATH", creds / "index.json"
+            ), mock.patch.object(env_write, "LOCAL_ENV", local_env), mock.patch.object(
+                ls, "is_running", return_value=True
+            ), mock.patch.object(
+                ls, "_ensure_admin_password", return_value="Admin!1Aa"
+            ), mock.patch.object(
+                ls, "_generate_named_token", side_effect=fake_generate
+            ), mock.patch.object(ls, "check_server") as health:
+                health.return_value.status = ls.AuthStatus.OK
+                lc.store_local_credential("scanner", "http://127.0.0.1:9000", "squ_scanner_secret_value")
+                lc.use_local_credential("scanner")
+                before = local_env.read_text(encoding="utf-8")
+                with mock.patch.object(
+                    ls, "ensure_token", return_value="squ_scanner_secret_value"
+                ) as fallback:
+                    ls.ensure_local_credential_series()
+                fallback.assert_not_called()
+                self.assertEqual(local_env.read_text(encoding="utf-8"), before)
+            self.assertEqual(
+                read_env_file(creds / "agent.env")["SONARQUBE_TOKEN"], "squ_sft-local-agent_secret_value"
             )

@@ -899,9 +899,11 @@ def ensure_local_credential_series(*, project_key: str | None = None) -> dict:
         agent_token = load_local_token("agent")
     except LocalCredentialError:
         agent_token = ""
-    if not agent_token or check_server(DEFAULT_LOCAL_URL, agent_token).status != AuthStatus.OK:
-        agent_token = ensure_token(project_key=project_key)
     admin_password = _ensure_admin_password()
+    if not agent_token or check_server(DEFAULT_LOCAL_URL, agent_token).status != AuthStatus.OK:
+        # Mint the agent token directly. ensure_token() would reuse or replace the
+        # active credential in sonar-local.env.
+        agent_token, _kind = _generate_named_token("sft-local-agent", "USER_TOKEN", admin_password)
     sonar_names = {
         "agent": "sft-local-agent",
         "scanner": "sft-local-scanner",
