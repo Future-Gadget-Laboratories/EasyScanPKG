@@ -128,7 +128,7 @@ class DeriveTests(unittest.TestCase):
     def test_toplevel_basename_when_origin_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "solo-repo"
-            _init_repo(repo, branch="feature/odd name")
+            _init_repo(repo, branch="feature/odd+name")
             resolved = keys.resolve_project_key(repo, environ={})
         self.assertEqual(resolved.key, "solo-repo-feature-odd-name")
 
