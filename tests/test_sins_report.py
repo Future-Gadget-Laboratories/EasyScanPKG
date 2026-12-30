@@ -22,7 +22,7 @@ class ReportTests(unittest.TestCase):
         doc = html_report(make_report(Path.cwd(), [], []), "PASS")
         self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', doc)
         self.assertIn("--es-bg:#fff", doc)
-        self.assertIn("@media (prefers-color-scheme: dark)", doc)
+        self.assertIn("@media screen and (prefers-color-scheme: dark)", doc)
 
     def test_path_counts_and_totals_reconcile(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

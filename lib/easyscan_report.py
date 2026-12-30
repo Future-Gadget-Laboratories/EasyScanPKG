@@ -358,6 +358,15 @@ def _html_groups(groups: list[dict[str, Any]], hints: Mapping[str, Any], *, show
     return out
 
 
+def _html_strip(report: Mapping[str, Any]) -> str:
+    """Compact severity chips at the top of the page; the table below keeps the same counts."""
+    chips = "".join(
+        f'<li class="{BADGE_CLASS} {_h(level)}">{_h(level)} <strong>{count}</strong></li>'
+        for level, count in report["counts"].items()
+    )
+    return f'<ul class="sev-strip" aria-label="Open findings by severity">{chips}</ul>'
+
+
 def render_html(report: Mapping[str, Any]) -> str:
     rows = "".join(
         f'<tr><td><span class="{BADGE_CLASS} {_h(level)}">{_h(level)}</span></td>'
@@ -371,6 +380,7 @@ def render_html(report: Mapping[str, Any]) -> str:
         gate_html = f'<p class="{verdict_class}">{_h(gate)}</p>'
     body = [
         f"<h1>EasyScan report: <code>{_h(report['project_key'])}</code></h1>",
+        _html_strip(report),
         f"<ul>{_html_meta(report)}</ul>",
         "<h2>Severity counts</h2>",
         (

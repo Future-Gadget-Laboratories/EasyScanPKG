@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,49 @@ FIXTURE = ROOT / "tests" / "fixtures" / "sft" / "issue-checklist.json"
 SCRIPT = ROOT / "bin" / "easyscan-report"
 CREDENTIAL_MARKER = "secret"
 GIT_ARGS = ["-c", "user.email=t@example.invalid", "-c", "user.name=t"]
+LIGHT_TOKENS = {
+    "--es-fg": "#1d1d1f", "--es-bg": "#fff", "--es-h2-border": "#ddd", "--es-cell-border": "#eee",
+    "--es-code-bg": "#f4f4f5", "--es-badge-fg": "#fff", "--es-blocker": "#7a0c2e",
+    "--es-critical": "#c0392b", "--es-major": "#a84300", "--es-minor": "#2471a3", "--es-info": "#5d6d7e",
+    "--es-unknown": "#596566", "--es-pass": "#1e7b34", "--es-fail": "#b00020",
+    "--es-details-border": "#ddd", "--es-hint": "#555", "--es-changed": "#8a4b00", "--es-src": "#595959",
+}
+DARK_TOKENS = {
+    "--es-fg": "#e8e8ea", "--es-bg": "#1d1f21", "--es-h2-border": "#555", "--es-cell-border": "#444",
+    "--es-code-bg": "#303236", "--es-badge-fg": "#fff", "--es-blocker": "#7a0c2e",
+    "--es-critical": "#c0392b", "--es-major": "#a84300", "--es-minor": "#2471a3", "--es-info": "#5d6d7e",
+    "--es-unknown": "#596566", "--es-pass": "#66c779", "--es-fail": "#ff6678",
+    "--es-details-border": "#555", "--es-hint": "#bbb", "--es-changed": "#f2b65d", "--es-src": "#aaa",
+}
+
+
+def _style_text(doc: str) -> str:
+    return doc[doc.index("<style>") + len("<style>"):doc.index("</style>")]
+
+
+def _top_blocks(css: str) -> dict[str, str]:
+    """Map each brace-delimited block's prelude to its body, one nesting level at a time."""
+    blocks: dict[str, str] = {}
+    depth = 0
+    prelude_start = 0
+    body_start = 0
+    prelude = ""
+    for pos, char in enumerate(css):
+        if char == "{":
+            if depth == 0:
+                body_start = pos + 1
+                prelude = css[prelude_start:pos].strip()
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                blocks[prelude] = css[body_start:pos]
+                prelude_start = pos + 1
+    return blocks
+
+
+def _tokens(body: str) -> dict[str, str]:
+    return dict(re.findall(r"(--es-[a-z0-9-]+):([^;}]+)", body))
 
 
 def _report(**kwargs) -> dict:
@@ -203,28 +247,49 @@ class RendererTests(unittest.TestCase):
         self.assertIn("<tbody>", doc)
         self.assertIn("<main>", doc)
 
-    def test_css_sets_background_and_aa_colors(self) -> None:
-        doc = render_html(_report())
-        light_tokens = {
-            "fg": "#1d1d1f", "bg": "#fff", "h2-border": "#ddd", "cell-border": "#eee",
-            "code-bg": "#f4f4f5", "badge-fg": "#fff", "blocker": "#7a0c2e",
-            "critical": "#c0392b", "major": "#a84300", "minor": "#2471a3", "info": "#5d6d7e",
-            "unknown": "#596566", "pass": "#1e7b34", "fail": "#b00020",
-            "details-border": "#ddd", "hint": "#555", "changed": "#8a4b00", "src": "#595959",
-        }
-        for name, value in light_tokens.items():
-            self.assertIn(f"--es-{name}:{value}", doc)
+    def test_css_light_palette_is_defined_once_on_root(self) -> None:
+        css = _style_text(render_html(_report()))
+        blocks = _top_blocks(css)
+        self.assertEqual(_tokens(blocks[":root"]), LIGHT_TOKENS)
+        self.assertIn("color-scheme:light dark", blocks[":root"])
         for rule in (
             "body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:1000px;color:var(--es-fg);background:var(--es-bg)",
             ".MAJOR{background:var(--es-major)}", ".UNKNOWN{background:var(--es-unknown)}",
             ".src{color:var(--es-src)",
+            "thead th{position:sticky;top:0;background:var(--es-bg)}",
         ):
-            self.assertIn(rule, doc)
-        self.assertIn("@media (prefers-color-scheme: dark)", doc)
-        self.assertIn("--es-bg:#1d1f21", doc)
-        self.assertIn("@media (max-width: 640px)", doc)
-        self.assertIn("@media print", doc)
-        self.assertIn("thead th{position:sticky;top:0;background:var(--es-bg)}", doc)
+            self.assertIn(rule, css)
+
+    def test_css_dark_overrides_only_apply_on_screen(self) -> None:
+        blocks = _top_blocks(_style_text(render_html(_report())))
+        dark_query = "@media screen and (prefers-color-scheme: dark)"
+        self.assertIn(dark_query, blocks)
+        dark_tokens = _tokens(_top_blocks(blocks[dark_query])[":root"])
+        self.assertEqual(dark_tokens, DARK_TOKENS)
+        self.assertEqual(set(dark_tokens), set(LIGHT_TOKENS))
+
+    def test_css_print_inherits_light_palette_without_redeclaring_it(self) -> None:
+        blocks = _top_blocks(_style_text(render_html(_report())))
+        print_block = blocks["@media print"]
+        self.assertEqual(_top_blocks(print_block)[":root"], "color-scheme:light")
+        self.assertNotIn("--es-", print_block)
+        self.assertIn("@media (max-width: 640px)", blocks)
+
+    def test_severity_strip_leads_the_html_and_matches_counts(self) -> None:
+        report = _report()
+        doc = render_html(report)
+        strip = re.search(r'<ul class="sev-strip" aria-label="Open findings by severity">(.*?)</ul>', doc)
+        self.assertIsNotNone(strip)
+        self.assertLess(doc.index("<h1>"), strip.start())
+        self.assertLess(strip.end(), doc.index("<ul><li>project_key"))
+        chips = re.findall(r'<li class="badge ([A-Z]+)">\1 <strong>(\d+)</strong></li>', strip.group(1))
+        self.assertEqual([(level, int(count)) for level, count in chips], list(report["counts"].items()))
+        self.assertIn(".sev-strip{list-style:none;display:flex", _style_text(doc))
+
+    def test_severity_strip_shows_zero_counts_for_empty_checklist(self) -> None:
+        report = build_report(_checklist([]), remediation={})
+        chips = re.findall(r'<li class="badge ([A-Z]+)">\1 <strong>(\d+)</strong></li>', render_html(report))
+        self.assertEqual(chips, [(level, "0") for level in report["counts"]])
 
     def test_html_has_viewport_meta(self) -> None:
         self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', render_html(_report()))
