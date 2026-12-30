@@ -194,6 +194,19 @@ Note: right after `sonar-scan`, the printed issue count can briefly read `0`
 while Sonar indexes. Re-query with `./bin/sonar-issues --local list` or
 `easyscan-scan` export.
 
+### Project key
+
+`--project-key` sets the Sonar project key and always wins. If you omit it,
+`sonar-scan` uses `SONARQUBE_PROJECT_KEY` from the environment, the named
+context, or `~/.config/sft/sonar-local.env`. When that is unset too, the key
+is derived from the git repo name plus a sanitized branch (slashes and other
+unsafe characters become `-`), or from the workspace directory name when git
+is unavailable. A derived key is announced on stderr. Community edition keeps
+one result per key, so two scans that still share a repo and branch overwrite
+each other — pass a unique `--project-key` when you need isolation. The
+derived default is not a shared `local-scan` key. `easyscan-scan` uses the
+same key for the checklist as the scan that just ran.
+
 ## Command reference
 
 | Action | Command |
@@ -283,7 +296,7 @@ only, every other tool opt-in via `--enable`.
 | `--plan` | Print which scanners would run on which files, then exit (add `--json` for machine output) |
 | `--fail-on-error` | Exit 2 if a selected scanner crashed — use in CI |
 | `--fail-on-severity LEVEL` | Exit 3 if any open finding is at/above `LEVEL` (`info`, `minor`/`low`, `major`/`medium`, `critical`/`high`, `blocker`). This repo's CI uses `medium` |
-| `--project-key KEY` | Sonar project key |
+| `--project-key KEY` | Sonar project key. Default: `SONARQUBE_PROJECT_KEY`, or a derived repo-and-branch key (stderr warning) when that is unset |
 | `--context NAME` | Named analysis context (`sonar-context`) |
 | `--local` | Prefer local Sonar credentials |
 | `--sources CSV` | Sonar sources (passed through to `sonar-scan`) |

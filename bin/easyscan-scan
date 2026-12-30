@@ -20,6 +20,7 @@ from _bootstrap import bootstrap
 
 bootstrap()
 
+from default_project_key import checklist_project_key  # noqa: E402
 from issue_checklist import build_payload, write_checklist  # noqa: E402
 from scanners import (  # noqa: E402
     MODE_AUTO,
@@ -59,7 +60,10 @@ def _remainder_command(raw: list[str] | None) -> list[str] | None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", default=".", help="Project root (default: cwd)")
-    parser.add_argument("--project-key", help="Sonar project key")
+    parser.add_argument(
+        "--project-key",
+        help="Sonar project key (default: SONARQUBE_PROJECT_KEY, else a derived repo-branch key)",
+    )
     parser.add_argument("--context", help="Named analysis context (sonar-context)")
     parser.add_argument("--local", action="store_true", help="Prefer local Sonar credentials")
     parser.add_argument("--sources", help="Sonar sources CSV (passed to sonar-scan)")
@@ -269,10 +273,11 @@ def _plan_and_run(args, workspace, scanner_config, context, threshold) -> int:
     issues = findings_to_issues(findings)
 
     server_url = context.get("_sonar_url") or "http://127.0.0.1:9000"
-    project_key = (
-        context.get("_sonar_project_key")
-        or args.project_key
-        or workspace.name
+    project_key = checklist_project_key(
+        workspace,
+        recorded=context.get("_sonar_project_key"),
+        explicit=args.project_key,
+        environ=os.environ,
     )
     ctx_name = context.get("_sonar_context") or args.context
     total = context.get("_sonar_total")
