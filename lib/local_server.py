@@ -753,6 +753,12 @@ def _ensure_admin_password() -> str:
 
     home = ADMIN_STATE
     workspace = workspace_admin_state()
+    if stored:
+        raise RuntimeError(
+            f"Sonar is reachable on this computer, but the stored admin password in {home} "
+            "or the workspace copy was rejected, and the default admin/admin login was "
+            "already changed. " + _admin_reset_hint()
+        )
     raise RuntimeError(
         "Sonar is reachable on this computer, but the admin password file was never "
         f"created at {home} or {workspace}. The default admin/admin login was already "
@@ -887,7 +893,14 @@ def ensure_local_credential_series(*, project_key: str | None = None) -> dict:
     if not is_running():
         start(wait=True)
 
-    agent_token = ensure_token(project_key=project_key)
+    # sonar-local.env holds whichever credential is active, so it is not the
+    # agent token after `use scanner` or `use issues`. Prefer agent.env.
+    try:
+        agent_token = load_local_token("agent")
+    except LocalCredentialError:
+        agent_token = ""
+    if not agent_token or check_server(DEFAULT_LOCAL_URL, agent_token).status != AuthStatus.OK:
+        agent_token = ensure_token(project_key=project_key)
     admin_password = _ensure_admin_password()
     sonar_names = {
         "agent": "sft-local-agent",

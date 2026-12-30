@@ -48,9 +48,13 @@ class AdminLoginTests(unittest.TestCase):
             state.write_text(json.dumps({"admin_password": "FromOtherHost#1"}) + "\n")
             with mock.patch.object(ls, "ADMIN_STATE", state), mock.patch.object(
                 ls, "is_running", return_value=True
-            ), mock.patch.object(ls, "_validate_credentials", return_value=False):
+            ), mock.patch.object(ls, "_validate_credentials", return_value=False), mock.patch.object(
+                ls, "_wait_default_admin_ready", return_value=False
+            ):
                 with self.assertRaises(RuntimeError) as caught:
                     ls.local_ui_login()
+            self.assertIn("stored admin password", str(caught.exception))
+            self.assertNotIn("never", str(caught.exception))
             self.assertIn("this computer", str(caught.exception))
 
     def test_missing_file_is_created_from_default_admin(self) -> None:
@@ -90,9 +94,6 @@ class AdminLoginTests(unittest.TestCase):
             self.assertEqual(info["state_file"], str(state))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class AdminReadinessTests(unittest.TestCase):
     def test_waits_for_default_admin_when_container_already_running(self) -> None:
@@ -121,3 +122,7 @@ class AdminReadinessTests(unittest.TestCase):
             waited.assert_called_once()
             rotate.assert_called_once()
             self.assertEqual(password, "Rotated!1Aa")
+
+
+if __name__ == "__main__":
+    unittest.main()

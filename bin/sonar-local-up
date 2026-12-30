@@ -75,7 +75,12 @@ def main() -> int:
     else:
         st = start(wait=True)
     token = ensure_token()
-    series = ensure_local_credential_series()
+    try:
+        series = ensure_local_credential_series()
+    except RuntimeError as exc:
+        print(f"local credential setup failed: {exc}", file=sys.stderr)
+        print("The server is up. Run sonar-local-login for the admin login hint.", file=sys.stderr)
+        return 2
     # Read the admin login after the series step, which may create the password.
     login = admin_login()
     series["directory"] = credential_paths()["directory"]
