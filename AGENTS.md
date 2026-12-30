@@ -9,6 +9,7 @@ Standard dev commands are documented in `README.md` and `CONTRIBUTING.md`:
 - Unit tests: `python3 -m unittest discover -s tests -v`
 - Offline readiness/lint: `./bin/easyscan-check --offline`
 - Full readiness: `./bin/easyscan-check` (needs Docker + local server)
+- Readable report from an exported checklist (no network): `./bin/easyscan-report --workspace "$PWD"` (writes `.sft/report/`)
 
 ## Cursor Cloud specific instructions
 
@@ -40,10 +41,18 @@ Standard dev commands are documented in `README.md` and `CONTRIBUTING.md`:
   **SonarOpenCommunity/sonar-cxx** plugin JAR into the extensions volume for
   Community C/C++ support (`cxx` language key — not commercial CFamily). Disable
   with `SFT_INSTALL_SONAR_CXX=0`. First boot + first cxx install can take several
-  minutes (JAR download + Sonar restart). Stop with `./bin/sonar-local-down`.
+  minutes (JAR download + Sonar restart). Stop with `./bin/sonar-local-down`
+  (keeps containers; `--remove` deletes them, volumes are always kept).
+  The cxx plugin is chosen from the `sft-sonarqube` container's own version; if
+  another server answers on :9000, `sonar-local-up` refuses to start.
+  Memory is capped by `SFT_SONAR_MEM_PROFILE` (default `low`, for 8 GB hosts)
+  or `SFT_SONAR_MEM_LIMIT`; `SFT_SONAR_AUTOSTART=0` creates the containers with
+  `restart: "no"`; `SFT_SONAR_ON_DEMAND=1` makes `easyscan-scan` and
+  `easyscan-check --require-local` start the stack and stop it after the last
+  lease (stop only). See README "Memory, autostart and on-demand mode".
   The generated local admin password is stored in
-  `~/.config/sft/sonar-local-admin.json` and **printed by `./bin/sonar-local-up`**
-  (username `admin`) after bootstrap.
+  `~/.config/sft/sonar-local-admin.json` (username `admin`); it is
+  printed only with `./bin/sonar-local-up --show-password`.
 
 - **Dogfood / self-scan:** stock `sonar-scan` exclusions hide `**/bin/**`. When
   scanning EasyScanPKG itself use:
