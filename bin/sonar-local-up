@@ -14,7 +14,7 @@ from _bootstrap import bootstrap
 
 bootstrap()
 
-from local_credentials import credential_paths  # noqa: E402
+from local_credentials import credential_paths, public_catalog  # noqa: E402
 from local_server import (  # noqa: E402
     DEFAULT_LOCAL_URL,
     admin_login,
@@ -74,10 +74,14 @@ def main() -> int:
         st = status()
     else:
         st = start(wait=True)
-    token = ensure_token()
+    # ensure_token() rewrites sonar-local.env when the cached token is rejected.
+    # When the user activated another credential, leave that choice alone; the
+    # series step below maintains the agent token in credentials/agent.env.
+    active = public_catalog().get("active")
+    token = "" if active and active != "agent" else ensure_token()
     try:
         series = ensure_local_credential_series()
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
         print(f"local credential setup failed: {exc}", file=sys.stderr)
         print("The server is up. Run sonar-local-login for the admin login hint.", file=sys.stderr)
         return 2
