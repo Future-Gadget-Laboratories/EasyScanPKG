@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Compare merge-base and head checklists and report issues new in a pull request.
+
+Exit codes: 0 pass (no new issues), 3 new issues found, 2 error or incomplete analysis.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bootstrap import bootstrap
+
+bootstrap()
+
+import pr_analysis
+
+
+def load(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=Path("."))
+    parser.add_argument("--base", required=True, help="target branch or ref of the pull request")
+    parser.add_argument("--head", default="HEAD", help="pull-request head (default: HEAD)")
+    parser.add_argument("--base-issues", type=Path, required=True,
+                        help="checklist JSON exported from the merge-base scan")
+    parser.add_argument("--head-issues", type=Path, required=True,
+                        help="checklist JSON exported from the head scan")
+    parser.add_argument("--json-out", type=Path, help="write the JSON result here")
+    parser.add_argument("--md-out", type=Path, help="write the Markdown result here")
+    args = parser.parse_args(argv)
+
+    result = pr_analysis.compare_checklists(
+        load(args.base_issues), load(args.head_issues),
+        repo=args.repo, base_ref=args.base, head_ref=args.head,
+    )
+    text = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    markdown = pr_analysis.render_markdown(result)
+    if args.json_out:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(text, encoding="utf-8")
+    if args.md_out:
+        args.md_out.parent.mkdir(parents=True, exist_ok=True)
+        args.md_out.write_text(markdown, encoding="utf-8")
+    # Surrogate-escaped file names must not crash the report; escape them instead.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+    if not args.json_out and not args.md_out:
+        sys.stdout.write(markdown)
+    counts = result["counts"]
+    print(
+        f"pr-analysis: {result['verdict'].upper()} new={counts['new']} "
+        f"fixed={counts['fixed']} unchanged={counts['unchanged']}",
+        file=sys.stderr,
+    )
+    for err in result["errors"]:
+        print(f"  error: {err}", file=sys.stderr)
+    return pr_analysis.exit_code(result)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
