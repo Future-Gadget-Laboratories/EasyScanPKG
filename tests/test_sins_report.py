@@ -7,9 +7,11 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
+from report_style import display_width, pad_display, truncate_display
 from sins.regex_engine import Finding
 from sins.report import make_report, text_report
 from sins.rules import load_rule
@@ -29,7 +31,29 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(report["totals"]["findings"], 2)
             self.assertEqual(report["totals"]["unforgiven"], 2)
             self.assertEqual(report["totals"]["mortal_over"], 1)
-            self.assertIn("SIN | COUNT | THRESH", text_report(report))
+            with patch.dict("os.environ", {"COLUMNS": "80"}):
+                self.assertEqual(
+                    text_report(report, {rule.id: rule.severity}, "FAIL").splitlines()[0].split(),
+                    ["SIN", "SEVERITY", "COUNT", "THRESH", "MORTAL", "FIXABLE", "TOP", "PATHS"],
+                )
+
+    def test_top_paths_fit_at_80_columns_with_single_column_gaps(self) -> None:
+        rule = load_rule(Path(__file__).resolve().parents[1] / "lib/sins/rules/python/py-open-without-encoding.toml")
+        findings = [Finding(rule.id, path, 1, 1, 1, 4, rule.phrase, rule.severity) for path in ("a.py", "b.py")]
+        with tempfile.TemporaryDirectory() as tmp:
+            report = make_report(Path(tmp), [rule], findings)
+        for width, paths in ((80, "a.py (1), b.py (1)"), (79, "a.py (1), b.py (…")):
+            with self.subTest(width=width), patch.dict("os.environ", {"COLUMNS": str(width)}):
+                header, row = text_report(report, {rule.id: rule.severity}, "PASS").splitlines()[:2]
+                self.assertIn("TOP PATHS", header)
+                self.assertTrue(row.endswith(paths), row)
+                self.assertEqual(display_width(row), width)
+
+    def test_terminal_columns_use_display_width(self) -> None:
+        self.assertEqual(display_width("∞界e\u0301"), 4)
+        self.assertEqual(pad_display("∞界e\u0301", 5), "∞界e\u0301 ")
+        self.assertEqual(truncate_display("e\u0301界tail", 4), "e\u0301界…")
+        self.assertEqual(truncate_display("界tail", 2), "…")
 
     def test_fixable_metadata_and_unlimited_threshold(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

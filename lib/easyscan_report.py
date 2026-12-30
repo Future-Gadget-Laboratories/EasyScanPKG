@@ -17,11 +17,20 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from scanners.gate import SEVERITY_RANK, gated_issues
+from report_style import (
+    _CSS,
+    BADGE_CLASS,
+    FAIL_CLASS,
+    SEVERITY_ORDER,
+    SUCCESS_CLASS,
+    UNKNOWN,
+    normalize_severity,
+    pad_display,
+    severity_rank,
+)
+from scanners.gate import gated_issues
 
 SCHEMA_PREFIX = "easyscan.issue-checklist/"
-SEVERITY_ORDER = ("BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO")
-UNKNOWN = "UNKNOWN"
 REPORT_BASENAME = "easyscan-report"
 REMEDIATION_TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "remediation.easyscanpkg.json"
 NO_HINT = "No bundled fix hint for this rule; open the issue link for the rule's description."
@@ -31,20 +40,6 @@ FORMATS = ("html", "markdown", "both")
 CLOSED_STATUSES = frozenset({"RESOLVED", "CLOSED"})
 # Whitespace, control characters, and characters that would break HTML or Markdown links.
 _UNSAFE_LINK = re.compile(r"[\s\x00-\x1f\x7f<>\"'`\\]")
-
-_CSS = """
-body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:1000px;color:#1d1d1f;background:#fff;line-height:1.45}
-h1{font-size:1.5rem}h2{margin-top:2rem;border-bottom:1px solid #ddd;padding-bottom:.3rem}
-table{border-collapse:collapse}td,th{padding:.25rem .8rem;border-bottom:1px solid #eee;text-align:left}
-th.n,td.n{text-align:right}code{background:#f4f4f5;padding:0 .25rem;border-radius:3px}
-.badge{display:inline-block;min-width:4.5rem;text-align:center;color:#fff;border-radius:3px;font-size:.8rem;padding:0 .3rem}
-.BLOCKER{background:#7a0c2e}.CRITICAL{background:#c0392b}.MAJOR{background:#a84300}
-.MINOR{background:#2471a3}.INFO{background:#5d6d7e}.UNKNOWN{background:#596566}
-.pass{color:#1e7b34;font-weight:600}.fail{color:#b00020;font-weight:600}
-details{margin:.6rem 0;border-left:3px solid #ddd;padding-left:.7rem}summary{cursor:pointer;font-weight:600}
-.rule{margin:.5rem 0 .5rem 1rem}.hint{color:#555;font-size:.92rem}.changed{color:#8a4b00;font-size:.85rem}
-li{margin:.2rem 0}.src{color:#595959;font-size:.85rem}
-"""
 
 
 class ReportError(RuntimeError):
@@ -128,7 +123,7 @@ def safe_link(raw: Any) -> str | None:
 
 
 def _rank(issue: Mapping[str, Any]) -> int:
-    return SEVERITY_RANK.get(str(issue.get("severity")), 0)
+    return severity_rank(issue.get("severity"))
 
 
 def _line_key(issue: Mapping[str, Any]) -> int:
@@ -142,11 +137,10 @@ def normalize_issues(raw_issues: Iterable[Any], changed: set[str] | None) -> lis
         if not isinstance(raw, Mapping):
             continue
         path = norm_path(raw.get("file"))
-        severity = str(raw.get("severity") or "").upper()
         out.append({
             "file": path,
             "line": raw.get("line") or "-",
-            "severity": severity if severity in SEVERITY_RANK else UNKNOWN,
+            "severity": normalize_severity(raw.get("severity")),
             "type": str(raw.get("type") or "?"),
             "rule": str(raw.get("rule") or "unknown"),
             "message": " ".join(str(raw.get("message") or "").split()),
@@ -181,7 +175,7 @@ def group_by_file(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "changed": any(i["changed"] for i in items),
             "rules": rules,
         })
-    groups.sort(key=lambda g: (-SEVERITY_RANK.get(g["max_severity"], 0), -g["count"], g["file"]))
+    groups.sort(key=lambda g: (-severity_rank(g["max_severity"]), -g["count"], g["file"]))
     return groups
 
 
@@ -334,7 +328,7 @@ def _html_meta(report: Mapping[str, Any]) -> str:
 def _html_issue(issue: Mapping[str, Any]) -> str:
     link = f' <a href="{_h(issue["url"])}">open</a>' if issue["url"] else ""
     return (
-        f'<li><span class="badge {_h(issue["severity"])}">{_h(issue["severity"])}</span> '
+        f'<li><span class="{BADGE_CLASS} {_h(issue["severity"])}">{_h(issue["severity"])}</span> '
         f"<code>{_h(issue['line'])}</code> {_h(issue['message'])} "
         f'<span class="src">({_h(issue["rule"])}) [{_h(issue["source"])}]</span>{link}</li>'
     )
@@ -365,14 +359,14 @@ def _html_groups(groups: list[dict[str, Any]], hints: Mapping[str, Any], *, show
 
 def render_html(report: Mapping[str, Any]) -> str:
     rows = "".join(
-        f'<tr><td><span class="badge {_h(level)}">{_h(level)}</span></td>'
+        f'<tr><td><span class="{BADGE_CLASS} {_h(level)}">{_h(level)}</span></td>'
         f'<td class="n">{count}</td></tr>'
         for level, count in report["counts"].items()
     )
     gate = _gate_text(report)
     gate_html = ""
     if gate:
-        verdict_class = "fail" if report["failing"] else "pass"
+        verdict_class = FAIL_CLASS if report["failing"] else SUCCESS_CLASS
         gate_html = f'<p class="{verdict_class}">{_h(gate)}</p>'
     body = [
         f"<h1>EasyScan report: <code>{_h(report['project_key'])}</code></h1>",
@@ -406,7 +400,7 @@ def render_terminal(report: Mapping[str, Any]) -> str:
         "",
         "Severity   Open",
     ]
-    lines += [f"{level:<10} {count}" for level, count in report["counts"].items()]
+    lines += [f"{pad_display(level, 10)} {count}" for level, count in report["counts"].items()]
     lines += ["", "Top files:"]
     if not report["top_files"]:
         lines.append("  (none)")

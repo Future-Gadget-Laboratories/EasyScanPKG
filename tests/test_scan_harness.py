@@ -287,6 +287,37 @@ class GateCliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertNotIn("Severity gate", proc.stdout)
 
+    def test_scanner_error_exit_codes_and_checklists(self) -> None:
+        finding = '[{"code":"S602","filename":"pkg/mod.py","message":"undefined name","location":{"row":1}}]'
+        for ruff, args, code, open_count in (
+            (f"#!/bin/sh\necho '{finding}'\nexit 1\n", (), 0, 1),
+            ("#!/bin/sh\nexit 7\n", (), 1, 0),
+            ("#!/bin/sh\nexit 7\n", ("--fail-on-error",), 2, 0),
+        ):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as ws, tempfile.TemporaryDirectory() as tools:
+                _write(Path(ws), "pkg/mod.py", "x = y\n")
+                _write(Path(tools), "bin/ruff", ruff, executable=True)
+                env = {**os.environ, "EASYSCAN_TOOLS_HOME": tools, "PATH": "/usr/bin:/bin",
+                       "SONARQUBE_URL": "http://127.0.0.1:1"}
+                proc = subprocess.run(
+                    [sys.executable, str(ROOT / "bin" / "easyscan-scan"),
+                     "--workspace", ws, "--scanners", "ruff", *args],
+                    capture_output=True, text=True, env=env, check=False, timeout=120,
+                )
+                self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+                if code == 2:
+                    self.assertIn("Scanner errors: ruff", proc.stderr)
+                checklist = Path(ws) / ".sft" / "issue-checklist"
+                payload = json.loads(checklist.with_suffix(".json").read_text(encoding="utf-8"))
+                markdown = checklist.with_suffix(".md").read_text(encoding="utf-8")
+                self.assertEqual(payload["schema"], "easyscan.issue-checklist/v2")
+                self.assertTrue(markdown.startswith("# EasyScanPKG issue checklist\n"))
+                self.assertEqual(payload["open_count"], open_count)
+                if open_count:
+                    self.assertEqual(payload["issues"][0]["rule"], "ruff:S602")
+                    self.assertEqual(payload["issues"][0]["file"], "pkg/mod.py")
+                    self.assertIn("`pkg/mod.py:1` — undefined name (ruff:S602) [ruff]", markdown)
+
 
 class FindBinaryTests(unittest.TestCase):
     def test_finds_tools_bin_dir(self) -> None:

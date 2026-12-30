@@ -1,0 +1,6 @@
+SIN                 SEVERITY  COUNT  THRESH  MORTAL  FIXABLE   TOP PATHS
+sample-sin          MAJOR         4       0  yes     template  界-café-with-a-long-name-<tag>|name.txt (3), a.txt (1)
+todo-without-owner  MINOR         2       ∞  no      manual    a.txt (1), 界-café-with-a-long-name-<tag>|name.txt (1)
+Totals: 6 unforgiven, 0 new, 1 mortal over threshold, 0 engine errors | Verdict: FAIL
+
+sins: demo FAIL, 6 findings (4 mortal, 4 fixable), 0 engine errors
