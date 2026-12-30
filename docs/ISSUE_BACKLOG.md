@@ -24,6 +24,7 @@ Tooling readiness for one-click EasyScanPKG (local Sonar + agent bridge).
 | T16 | Harness routes code to every applicable tool | `lib/scanners/detect.py` + `routing.py`: auto mode by default, `--plan`, `--mode manual`, `--fail-on-error`; crashed tools reported as errors, not clean |
 | T17 | Scanners in CI | `scanner-harness` job installs all default tools and dogfoods `easyscan-scan` |
 | T18 | Severity gate | `easyscan-scan --fail-on-severity LEVEL` (exit 3); CI fails on medium (MAJOR)+. `lib/safe_io.py` hardens URL/XML handling to keep the repo clean |
+| T19 | Local-only credential series + downloadable clean skill | `sonar-local-credentials` stores agent/scanner/issues under `~/.config/sft/credentials/`; `skills/clean-code-errors` |
 
 Gate before publish: `./bin/easyscan-check --offline` and unit tests pass.
 

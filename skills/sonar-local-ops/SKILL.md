@@ -52,7 +52,10 @@ Memory / lifecycle knobs (env or `~/.config/sft/sonar-runtime.env`):
 the stack and stop it after the last lease; containers and volumes are kept).
 
 First boot can take several minutes. UI: http://127.0.0.1:9000  
-Login is **username `admin`** plus the password in `~/.config/sft/sonar-local-admin.json` (or `sonar-local-up --show-password`).
+Login is **username `admin`** plus the password from `sonar-local-up` on **this**
+computer (also `./bin/sonar-local-login`, file `~/.config/sft/sonar-local-admin.json`,
+or `sonar-local-up --show-password`). A password from a cloud agent or any other
+machine is rejected.
 
 If another SonarQube already answers on :9000, `sonar-local-up` refuses to start and
 `easyscan-check` fails `local_server` naming that server. Stop it first; never bootstrap

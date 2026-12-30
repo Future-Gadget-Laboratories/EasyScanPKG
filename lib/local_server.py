@@ -683,14 +683,27 @@ def _load_admin_state() -> dict:
     return {}
 
 
+def workspace_admin_state() -> Path:
+    """Project-local copy so the password file is in the checkout, not only $HOME."""
+    root = Path(os.environ.get("SFT_AGENT_BRIDGE") or os.environ.get("BRIDGE") or Path(__file__).resolve().parents[1])
+    return root / ".sft" / "sonar-local-admin.json"
+
+
 def _save_admin_state(data: dict) -> None:
-    ADMIN_STATE.parent.mkdir(parents=True, exist_ok=True)
-    write_private(ADMIN_STATE, json.dumps(data, indent=2) + "\n")
+    text = json.dumps(data, indent=2) + "\n"
+    write_private(ADMIN_STATE, text)
+    # Checkout copy is gitignored (.sft/). Home config is easy to miss when
+    # Sonar was started outside this tool.
+    try:
+        write_private(workspace_admin_state(), text)
+    except OSError:
+        pass
 
 
 def _generate_admin_password() -> str:
-    # SonarQube 26 rejects token_urlsafe-only passwords (needs a special character).
-    return f"{secrets.token_urlsafe(14)}!1Aa"
+    # SonarQube 26 requires a letter, a digit, and a special character.
+    # Avoid ! $ ` \\ — bash history expansion kicks those lines back.
+    return f"Aa1{secrets.token_hex(16)}#"
 
 
 def _admin_reset_hint() -> str:
@@ -701,17 +714,7 @@ def _admin_reset_hint() -> str:
     )
 
 
-def _ensure_admin_password() -> str:
-    state = _load_admin_state()
-    stored = state.get("admin_password")
-    if stored and _validate_credentials("admin", stored):
-        return stored
-
-    if not _wait_default_admin_ready():
-        raise RuntimeError(
-            "local SonarQube admin credentials unavailable. " + _admin_reset_hint()
-        )
-
+def _rotate_admin_password(state: dict) -> str:
     password = _generate_admin_password()
     code, _body = _api(
         "POST",
@@ -733,6 +736,37 @@ def _ensure_admin_password() -> str:
     return password
 
 
+def _ensure_admin_password() -> str:
+    state = _load_admin_state()
+    stored = state.get("admin_password")
+    if stored and _validate_credentials("admin", stored):
+        _save_admin_state(state)
+        return stored
+
+    if _validate_credentials("admin", "admin"):
+        return _rotate_admin_password(state)
+
+    # Wait whether or not the container was already up: a running server can
+    # still be starting its auth API.
+    if _wait_default_admin_ready():
+        return _rotate_admin_password(state)
+
+    home = ADMIN_STATE
+    workspace = workspace_admin_state()
+    if stored:
+        raise RuntimeError(
+            f"Sonar is reachable on this computer, but the stored admin password in {home} "
+            "or the workspace copy was rejected, and the default admin/admin login was "
+            "already changed. " + _admin_reset_hint()
+        )
+    raise RuntimeError(
+        "Sonar is reachable on this computer, but the admin password file was never "
+        f"created at {home} or {workspace}. The default admin/admin login was already "
+        "changed, so this tool cannot invent the password. "
+        + _admin_reset_hint()
+    )
+
+
 def admin_login() -> dict[str, str]:
     """Return local UI login details (URL, username, password, state file path)."""
     state = _load_admin_state()
@@ -741,7 +775,22 @@ def admin_login() -> dict[str, str]:
         "username": "admin",
         "password": str(state.get("admin_password") or ""),
         "state_file": str(ADMIN_STATE),
+        "scope": "this-machine-only",
     }
+
+
+def local_ui_login() -> dict[str, str]:
+    """Login for Sonar on this machine. Creates the password file if it is missing."""
+    if not is_running():
+        raise RuntimeError(
+            "Local SonarQube is not running on this computer. Run sonar-local-up here."
+        )
+    password = _ensure_admin_password()
+    info = admin_login()
+    info["password"] = password
+    info["workspace_state_file"] = str(workspace_admin_state())
+    info["valid_for"] = DEFAULT_LOCAL_URL
+    return info
 
 
 def _is_loopback_url(url: str) -> bool:
@@ -783,6 +832,116 @@ def ensure_token(*, project_key: str | None = None) -> str:
         raise RuntimeError("token generation returned no token")
     update_local_credentials(DEFAULT_LOCAL_URL, token, project_key=project_key)
     return token
+
+
+def _generate_named_token(name: str, token_type: str, admin_password: str) -> tuple[str, str]:
+    """Mint a token. Falls back to USER_TOKEN if the requested type is rejected."""
+    code, body = _api(
+        "POST",
+        "/api/user_tokens/generate",
+        user="admin",
+        password=admin_password,
+        query={"name": name, "type": token_type},
+    )
+    if code != 200 and "already exists" in body.lower():
+        _api(
+            "POST",
+            "/api/user_tokens/revoke",
+            user="admin",
+            password=admin_password,
+            query={"name": name},
+        )
+        code, body = _api(
+            "POST",
+            "/api/user_tokens/generate",
+            user="admin",
+            password=admin_password,
+            query={"name": name, "type": token_type},
+        )
+    used_type = token_type
+    if code != 200 and token_type != "USER_TOKEN":
+        used_type = "USER_TOKEN"
+        code, body = _api(
+            "POST",
+            "/api/user_tokens/generate",
+            user="admin",
+            password=admin_password,
+            query={"name": name, "type": used_type},
+        )
+    if code != 200:
+        raise RuntimeError(f"token generation failed for {name}: HTTP {code} {body[:200]}")
+    token = json.loads(body).get("token")
+    if not token:
+        raise RuntimeError(f"token generation returned no token for {name}")
+    return token, used_type
+
+
+def ensure_local_credential_series(*, project_key: str | None = None) -> dict:
+    """Store the local-only credential series (agent, scanner, issues).
+
+    Existing valid tokens are kept. New tokens are written under
+    ~/.config/sft/credentials/ and never returned in the summary.
+    """
+    from local_credentials import (
+        SERIES_SPECS,
+        LocalCredentialError,
+        load_local_token,
+        public_catalog,
+        store_local_credential,
+    )
+
+    if not is_running():
+        start(wait=True)
+
+    # sonar-local.env holds whichever credential is active, so it is not the
+    # agent token after `use scanner` or `use issues`. Prefer agent.env.
+    try:
+        agent_token = load_local_token("agent")
+    except LocalCredentialError:
+        agent_token = ""
+    admin_password = _ensure_admin_password()
+    if not agent_token or check_server(DEFAULT_LOCAL_URL, agent_token).status != AuthStatus.OK:
+        # Mint the agent token directly. ensure_token() would reuse or replace the
+        # active credential in sonar-local.env.
+        agent_token, _kind = _generate_named_token("sft-local-agent", "USER_TOKEN", admin_password)
+    sonar_names = {
+        "agent": "sft-local-agent",
+        "scanner": "sft-local-scanner",
+        "issues": "sft-local-issues",
+    }
+    for cred_name, kind, purpose in SERIES_SPECS:
+        if cred_name == "agent":
+            store_local_credential(
+                cred_name,
+                DEFAULT_LOCAL_URL,
+                agent_token,
+                kind="USER_TOKEN",
+                project_key=project_key,
+                purpose=purpose,
+                # Activate only when nothing is active yet; store_local_credential
+                # does that itself. Forcing it here undid a user's `use` choice.
+                activate=False,
+            )
+            continue
+        try:
+            existing = load_local_token(cred_name)
+        except LocalCredentialError:
+            existing = ""
+        if existing and check_server(DEFAULT_LOCAL_URL, existing).status == AuthStatus.OK:
+            continue
+        token, used_kind = _generate_named_token(sonar_names[cred_name], kind, admin_password)
+        store_local_credential(
+            cred_name,
+            DEFAULT_LOCAL_URL,
+            token,
+            kind=used_kind,
+            project_key=project_key,
+            purpose=purpose,
+            activate=False,
+        )
+    summary = public_catalog()
+    summary.pop("directory", None)
+    return summary
 
 
 def ensure_project(project_key: str, project_name: str | None = None) -> None:

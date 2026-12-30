@@ -216,6 +216,8 @@ while Sonar indexes. Re-query with `./bin/sonar-issues --local list` or
 | Language probe | `./bin/sonar-languages --local` / `--install-cxx` |
 | Credentials (remote) | `./bin/sonar-credentials --cli --test` |
 | Credentials (local) | `./bin/sonar-credentials --local --bootstrap --test` |
+| Local credential series | `./bin/sonar-local-credentials bootstrap\|list\|use NAME` |
+| Local UI login (this machine) | `./bin/sonar-local-login` |
 | MCP up / down / status | `./bin/sonar-mcp-up` / `sonar-mcp-down` / `sonar-mcp-status` |
 
 ## Multi-scanner stage (`easyscan-scan`)
@@ -531,6 +533,7 @@ by project key + quality profile.
 | `~/.config/sft/sonar.env` | Optional remote URL/token |
 | `~/.config/sft/sonar-local.env` | Auto local token (**never commit**) |
 | `~/.config/sft/sonar-local-admin.json` | Generated local admin password |
+| `~/.config/sft/credentials/` | Named local-only credential series (loopback URLs only, never commit) |
 | `~/.config/sft/sonar-runtime.env` | Optional memory / autostart / on-demand settings (no secrets) |
 | `~/.config/sft/sonar-local/on-demand.{lock,json}` | On-demand lease lock and state |
 | `~/.config/sft/sonar-policy/policy.db` | Policy + named contexts (no tokens) |
@@ -550,6 +553,7 @@ by project key + quality profile.
 - `sonar-local-ops` — local projects, scan, issues
 - `sonar-mcp-lifecycle` — MCP up/down, credentials
 - `sonar-agent-analysis` — end-of-task analyze via IDE/MCP
+- `clean-code-errors` — downloadable skill to fix the local checklist until empty (`skills/clean-code-errors/install.sh`)
 
 See [docs/AGENT_SONAR_PLAYBOOK.md](docs/AGENT_SONAR_PLAYBOOK.md) and
 [docs/FIX_QUEUE.md](docs/FIX_QUEUE.md).
